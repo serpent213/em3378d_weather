@@ -1,0 +1,10 @@
+.DS_Store
+*.swp
+*~
+
+# ESP-IDF
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/dependencies.lock
+firmware/managed_components/
