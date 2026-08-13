@@ -376,8 +376,49 @@ C -> S  aa 3c 57 01 00 95 69 ea 21 ba
 ```
 
 The leading payload bytes include the same date/time representation: this
-packet contains `2026-08-14 00:27:40`. The remaining sensor fields have not yet
-been decoded. The original-server-compatible response is:
+packet contains `2026-08-14 00:27:40`. Its 50-byte payload matches the first 50
+bytes of the older EM3371 sensor layout documented by
+[matjon/em3371-controller](https://github.com/matjon/em3371-controller/blob/main/Documentation/device_protocol.md):
+
+| Payload offset | Size | Meaning |
+|---:|---:|---|
+| 0 | 1 | protocol/version-like value (`01`) |
+| 1 | 1 | timezone-like value (`0e`) |
+| 2..7 | 6 | year, month, day, hour, minute, doubled seconds |
+| 8 | 1 | unknown status byte (`00`) |
+| 9..17 | 9 | indoor current, maximum, and minimum temperature/humidity |
+| 18..26 | 9 | remote channel 1 current, maximum, and minimum temperature/humidity |
+| 27..35 | 9 | remote channel 2; all `ff` when absent |
+| 36..44 | 9 | remote channel 3; all `ff` when absent |
+| 45 | 1 | battery-status bit field, not confirmed on this model |
+| 46 | 1 | lost-sensor/status bit field, not confirmed on this model |
+| 47..48 | 2 | local pressure in hPa, little-endian, or `ff ff` if unavailable |
+| 49 | 1 | local forecast value, or `ff` if unavailable |
+
+Each nine-byte sensor block consists of three three-byte readings: current,
+maximum, then minimum. A reading is a little-endian raw temperature followed
+by humidity percent. The inherited temperature conversion is:
+
+```text
+fahrenheit = raw / 10 - 90
+celsius = (fahrenheit - 32) * 5 / 9
+```
+
+That conversion gives plausible values for this capture:
+
+| Source | Current | Maximum | Minimum |
+|---|---|---|---|
+| Indoor | 26.9 °C, 28% | 26.9 °C, 32% | 26.6 °C, 27% |
+| Remote channel 1 | 18.4 °C, 40% | 18.6 °C, 40% | 18.4 °C, 40% |
+| Remote channels 2 and 3 | unavailable | unavailable | unavailable |
+
+The clean structural match, plausible decoded values, and absent-channel
+sentinels make the temperature/humidity mapping high confidence. Battery and
+lost-sensor bit assignments still need model-specific testing. This capture
+has `ff ff` for uploaded pressure even though the display showed 1022.0 hPa;
+that displayed pressure came from the downloaded `52/30` cloud-weather packet.
+
+The original-server-compatible response is:
 
 ```text
 S -> C  aa 3c 57 01 00 95 69 ea 21 ba
@@ -516,7 +557,7 @@ timer or manual injection. Remaining limitations are:
 - Full field layout of `52/30`, especially condition, wind, and missing-value
   fields.
 - Exact meaning of the first three bytes in each seven-byte forecast record.
-- Full `53/30` sensor-upload layout.
+- Exact `53/30` battery and lost-sensor bit assignments on this model.
 - Whether a valid server may proactively send `52` responses or must first
   provoke the matching requests.
 - Whether the console validates only date freshness or additional session data
