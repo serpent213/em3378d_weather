@@ -90,7 +90,7 @@ static uint32_t s_log_dropped;
 static uint32_t s_log_last_ms;
 static uint32_t s_log_dump_ms;
 static uint32_t s_log_dump_total;
-static uint32_t s_status_tx_ms;
+static uint8_t s_status_reply_index;
 static SemaphoreHandle_t s_log_mu;
 
 static void mcu_write(const void *data, size_t len);
@@ -538,6 +538,7 @@ static void handle_at_line(char *line)
         mcu_write_str("+ok\r\n\r\n");
         ramlog_addf(RL_NOTE, "AT+Z fake reboot + associate");
         ESP_LOGI(TAG, "AT+Z: fake module reboot + associate");
+        s_status_reply_index = 0;
         gpio_set_level(PIN_NREADY, 1);
         nlink_set(false);
         ramlog_addf(RL_PIN, "nReady=1 nLink=0 (AT+Z reset)");
@@ -622,24 +623,27 @@ static void send_cloud_ack_20(const uint8_t *req, int len)
     send_cloud_packet(req, len, ack_tail, sizeof(ack_tail));
 }
 
-static void send_time_query(const uint8_t *req, int len)
-{
-    static const uint8_t body[10] = {
-        0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x04, 0xcc, '>',
-    };
-
-    ramlog_addf(RL_NOTE, "cloud time query");
-    send_cloud_packet(req, len, body, sizeof(body));
-}
-
 static void send_status_reply(const uint8_t *req, int len)
 {
-    static const uint8_t body[10] = {
-        0x21, 0x01, 0x00, 0x01, 0x00, 0x00, 0x24, 0x04, 0xcc, '>',
+    static const uint8_t bodies[][10] = {
+        { 0x21, 0x01, 0x00, 0x01, 0x00, 0x00, 0x24, 0x04, 0xcc, '>' },
+        { 0x22, 0x01, 0x00, 0x01, 0x00, 0x00, 0x25, 0x04, 0xcc, '>' },
+        { 0x23, 0x00, 0x00, 0x01, 0x00, 0x00, 0x25, 0x04, 0xcc, '>' },
+        { 0x24, 0x00, 0x00, 0x01, 0x00, 0x00, 0x26, 0x04, 0xcc, '>' },
+        { 0x25, 0x00, 0x00, 0x01, 0x00, 0x00, 0x27, 0x04, 0xcc, '>' },
+    };
+    static const uint8_t steady[10] = {
+        0x57, 0x00, 0x00, 0x00, 0x00, 0x00, 0x58, 0x04, 0xcc, '>',
     };
 
-    ramlog_addf(RL_NOTE, "cloud 57 status reply");
-    send_cloud_packet(req, len, body, sizeof(body));
+    const uint8_t *body;
+    if (s_status_reply_index < sizeof(bodies) / sizeof(bodies[0])) {
+        body = bodies[s_status_reply_index++];
+    } else {
+        body = steady;
+    }
+    ramlog_addf(RL_NOTE, "57 00 -> %02x %02x", body[0], body[1]);
+    send_cloud_packet(req, len, body, sizeof(bodies[0]));
 }
 
 static void send_poll_reply(const uint8_t *req, int len)
@@ -656,11 +660,11 @@ static void send_current_weather(const uint8_t *req, int len)
 {
     static const uint8_t body[] = {
         0x52, 0x30, 0x00, 0x00, 0x22, 0x00,
-        0x81, 0x0e, 0x1a, 0x08, 0x0e, 0x00, 0x01, 0x02,
-        0x4a, 0x06, 0x2d, 0x6e, 0x05, 0x18, 0x06, 0xec,
-        0x27, 0x8c, 0x00, 0x88, 0x04, 0xff, 0xff, 0xff,
-        0xff, 0x05, 0x00, 0x07, 0x00, 0x38, 0x00, 0xff,
-        0x64, 0x00, 0x43, 0x0e, 0xcc, '>',
+        0x81, 0x0e, 0x1a, 0x08, 0x0e, 0x00, 0x1b, 0x27,
+        0x36, 0x06, 0x2e, 0x64, 0x05, 0x04, 0x06, 0xec,
+        0x27, 0x8c, 0x00, 0xa6, 0x04, 0xff, 0xff, 0xff,
+        0xff, 0x05, 0x00, 0x07, 0x00, 0x46, 0x00, 0xff,
+        0x64, 0x00, 0x7d, 0x0e, 0xcc, '>',
     };
 
     ramlog_addf(RL_NOTE, "cloud current-weather page");
@@ -671,13 +675,13 @@ static void send_five_day_forecast(const uint8_t *req, int len)
 {
     static const uint8_t body[] = {
         0x52, 0x31, 0x00, 0x00, 0x2b, 0x00,
-        0x81, 0x0e, 0x1a, 0x08, 0x0d, 0x17, 0x27, 0x06,
+        0x81, 0x0e, 0x1a, 0x08, 0x0e, 0x00, 0x1b, 0x28,
         0x00, 0x00, 0xff, 0x44, 0x07, 0xd2, 0x05,
         0x06, 0x00, 0xff, 0x26, 0x07, 0x04, 0x06,
-        0x0a, 0x00, 0xff, 0x86, 0x06, 0xd2, 0x05,
+        0x08, 0x00, 0xff, 0x86, 0x06, 0xd2, 0x05,
         0x0a, 0x1e, 0xff, 0x18, 0x06, 0xaa, 0x05,
         0x0a, 0x00, 0xff, 0x4a, 0x06, 0x82, 0x05,
-        0x4e, 0x0f, 0xcc, '>',
+        0x4c, 0x0f, 0xcc, '>',
     };
 
     ramlog_addf(RL_NOTE, "cloud five-day page");
@@ -698,9 +702,25 @@ static void send_sensor_ok(const uint8_t *req, int len)
 static void maybe_echo_emax_frame(const uint8_t *frame, int len)
 {
     dump_hex("frame", frame, len);
-    bool framed = (frame[0] == '<' || frame[0] == 0xaa) && frame[len - 1] == '>';
-    if (len < 2 || !framed) {
-        ramlog_addf(RL_NOTE, "frame %d B not framed", len);
+    if (len < 20 || frame[0] != 0xaa || frame[1] != '<' ||
+        frame[2] != 'W' || frame[len - 2] != 0xcc || frame[len - 1] != '>') {
+        ramlog_addf(RL_NOTE, "frame %d B invalid envelope", len);
+        return;
+    }
+
+    int declared_len = 20 + frame[14] + ((int)frame[15] << 8);
+    if (declared_len != len) {
+        ramlog_addf(RL_NOTE, "frame %d B declared %d B", len, declared_len);
+        return;
+    }
+
+    uint8_t checksum = 1;
+    for (int i = 10; i < len - 4; i++) {
+        checksum = (uint8_t)(checksum + frame[i]);
+    }
+    if (checksum != frame[len - 4]) {
+        ramlog_addf(RL_NOTE, "frame checksum got=%02x want=%02x",
+                    frame[len - 4], checksum);
         return;
     }
 
@@ -721,19 +741,16 @@ static void maybe_echo_emax_frame(const uint8_t *frame, int len)
         return;
     }
 
-    /* Exact stage-2 response observed from the original endpoint. */
+    /* Exact independent response observed from the original endpoint. */
     if (len == 20 && frame[0] == 0xaa && frame[1] == '<' &&
         frame[10] == 0x02 && frame[11] == 0x02) {
         uint8_t out[20];
         memcpy(out, frame, sizeof(out));
         out[12] = 0x00;
         out[16] = 0x05;
-        ramlog_addf(RL_NOTE, "02 02 -> cloud stage-2 reply");
-        ESP_LOGI(TAG, "02 02 -> cloud stage-2 reply");
+        ramlog_addf(RL_NOTE, "02 02 -> 02 02 reply");
+        ESP_LOGI(TAG, "02 02 -> 02 02 reply");
         mcu_write(out, sizeof(out));
-        ramlog_addf(RL_NOTE, "wait 25s before cloud time query");
-        vTaskDelay(pdMS_TO_TICKS(25000));
-        send_time_query(frame, len);
         led_set(0, 16, 8);
         return;
     }
@@ -751,13 +768,7 @@ static void maybe_echo_emax_frame(const uint8_t *frame, int len)
 
     if (len == 20 && frame[0] == 0xaa && frame[1] == '<' &&
         frame[10] == 0x57 && frame[11] == 0x00) {
-        uint32_t t = now_ms();
-        if (t - s_status_tx_ms >= 1000) {
-            s_status_tx_ms = t;
-            send_status_reply(frame, len);
-        } else {
-            ramlog_addf(RL_NOTE, "57 status ack");
-        }
+        send_status_reply(frame, len);
         return;
     }
 
@@ -852,28 +863,26 @@ static void uart_logger_task(void *arg)
             uint8_t b = chunk[i];
 
             if (s_state == ST_DATA) {
-                if (b == '+') {
-                    plus_run++;
-                    if (plus_run == 3) {
-                        plus_run = 0;
-                        in_frame = false;
-                        frame_len = 0;
-                        enter_wait_a();
-                    }
-                    continue;
-                }
-                if (plus_run) {
-                    ramlog_addf(RL_NOTE, "loose + run aborted by 0x%02x", b);
-                    ESP_LOGI(TAG, "loose '+' run aborted by 0x%02x", b);
-                    plus_run = 0;
-                }
                 if (!in_frame) {
+                    if (b == '+') {
+                        plus_run++;
+                        if (plus_run == 3) {
+                            plus_run = 0;
+                            frame_len = 0;
+                            enter_wait_a();
+                        }
+                        continue;
+                    }
+                    if (plus_run) {
+                        ramlog_addf(RL_NOTE, "loose + run aborted by 0x%02x", b);
+                        ESP_LOGI(TAG, "loose '+' run aborted by 0x%02x", b);
+                        plus_run = 0;
+                    }
                     /* leftover CR/LF after AT+Z, ignore */
                     if (b == '\r' || b == '\n') {
                         continue;
                     }
-                    /* Q9/this console prefix pings with 0xaa before '<'. */
-                    if (b == 0xaa || b == '<') {
+                    if (b == 0xaa) {
                         in_frame = true;
                         frame_len = 0;
                         frame[frame_len++] = b;
@@ -887,7 +896,18 @@ static void uart_logger_task(void *arg)
                 if (frame_len < FRAME_MAX) {
                     frame[frame_len++] = b;
                 }
-                if (b == '>') {
+
+                int expected_len = 0;
+                if (frame_len >= 16) {
+                    expected_len = 20 + frame[14] + ((int)frame[15] << 8);
+                    if (expected_len < 20 || expected_len > FRAME_MAX) {
+                        ramlog_addf(RL_NOTE, "invalid declared frame length %d", expected_len);
+                        in_frame = false;
+                        frame_len = 0;
+                        continue;
+                    }
+                }
+                if (expected_len && frame_len == expected_len) {
                     maybe_echo_emax_frame(frame, frame_len);
                     in_frame = false;
                     frame_len = 0;
@@ -926,7 +946,7 @@ static void uart_logger_task(void *arg)
             }
 
             /* MCU already in transparent (ping starts with 0xaa) — leave AT. */
-            if (b == 0xaa || b == '<') {
+            if (b == 0xaa) {
                 ramlog_addf(RL_NOTE, "0x%02x while in AT, force DATA", b);
                 enter_data();
                 plus_run = 0;

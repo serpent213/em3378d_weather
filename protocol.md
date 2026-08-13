@@ -194,7 +194,7 @@ S -> C  aa 3c 57 01 00 95 69 ea 21 ba 01 01 01 01 00 00 05 04 cc 3e
 
 The reply changes offset 13 from `00` to `01` and updates the checksum.
 
-### `EE/FF`: error, reset, or rejected-state notice
+### `EE/FF`: session notice or acknowledgement
 
 Observed console packet:
 
@@ -203,9 +203,12 @@ C -> S  aa 3c 57 01 00 95 69 ea 21 ba ee ff 00 00 00 00 ee 05 cc 3e
 ```
 
 The original endpoint was observed returning the same canonical `01/01`
-acknowledgement shown above. The semantic meaning of `EE/FF` is not decoded. On
-the current cold-start path it appears immediately before the console retries
-`02/02`, so it is evidence that the attempted progression was not accepted.
+acknowledgement shown above. The semantic meaning of `EE/FF` is not decoded. It
+occurs during successful traffic as well as recovery traffic: the console sent
+it after accepting the exact `23/00` session reply and again after a successful
+`53/30` upload. It must not be interpreted as an error by itself. The related
+`EE/F9` packet was observed after invalid experimental session replies and is
+more likely an actual rejection indicator.
 
 ### `02/02`: early session handshake
 
@@ -218,10 +221,9 @@ The response was learned from the original endpoint. It changes offset 12 from
 `01` to `00` and updates the checksum.
 
 This is a request/reply operation, not proof of a mandatory global stage
-number. The current firmware incorrectly treats it as an ordered “stage 2” and
-blocks the UART task for 25 seconds after replying. During that block the
-console continues retrying, which creates a backlog and an unstable cold-start
-loop. That behavior is a firmware defect, not a protocol requirement.
+number. An earlier emulator revision blocked the UART task for 25 seconds after
+replying. The console continued retrying during that sleep, creating a backlog
+and an unstable cold-start loop. The handler is now immediate and repeatable.
 
 ### `20/00`: server-origin poll or update trigger
 
@@ -230,19 +232,25 @@ S -> C  aa 3c 57 01 00 95 69 ea 21 ba 20 00 00 00 00 00 21 04 cc 3e
 ```
 
 This packet contains no timestamp. “Time query” was an early working name, but
-the more accurate description is an opaque server-origin trigger. In a
-successful live session it was followed by the console requesting `52/30` and
-`52/31`. On the currently broken cold-start path it is followed by `EE/FF` and
-another `02/02`.
+the more accurate description is an opaque server-origin trigger. When it was
+injected in one successful live session, the console followed it with `52/30`
+and `52/31` requests. During the earlier blocking cold-start experiment it was
+instead followed by `EE/FF` and another `02/02`.
 
-The original endpoint appeared to send it after a delay in one captured
-session. That observation must not be elevated into a required 25-second
-timeout or ordering rule.
+In a controlled session, the original endpoint did **not** emit `20/00` during
+37 seconds after answering `02/02`, nor while answering the complete `57/00`
+sequence. Its real trigger and cadence remain unknown. There is no evidence for
+a required 25-second timeout or a fixed ordering relationship with `02/02`.
 
 ### `52/30`: current conditions and clock
 
-The console sends a 20-byte request with function/subtype `52/30`. A fresh reply
-queried from the original endpoint on 2026-08-14 was:
+The console sends:
+
+```text
+C -> S  aa 3c 57 01 00 95 69 ea 21 ba 52 30 01 00 00 00 84 04 cc 3e
+```
+
+A fresh reply queried from the original endpoint on 2026-08-14 was:
 
 ```text
 aa 3c 57 01 00 95 69 ea 21 ba
@@ -273,10 +281,16 @@ The current-response timestamp is what sets the console clock. A manually
 injected fresh current response restored both time and pressure. An old-dated
 response can be ignored silently by the console.
 
-The static packet currently compiled into the firmware is based on an older
-capture and is not a complete field encoder.
+The static packet currently compiled into the firmware is this accepted
+2026-08-14 capture; it is not yet a complete field encoder.
 
 ### `52/31`: five-day forecast
+
+The corresponding request is:
+
+```text
+C -> S  aa 3c 57 01 00 95 69 ea 21 ba 52 31 01 00 00 00 85 04 cc 3e
+```
 
 A fresh original-endpoint reply from 2026-08-14 was:
 
@@ -321,35 +335,77 @@ previous day was silently ignored.
 ### `53/30`: station sensor upload
 
 The console emitted `53/30` immediately after accepting fresh current/forecast
-data. The payload has not yet been decoded. The original-server-compatible
-response is:
+data. A complete 50-byte payload captured after the automatic `52` exchange
+was:
+
+```text
+C -> S  aa 3c 57 01 00 95 69 ea 21 ba
+        53 30 01 00 32 00
+        01 0e 1a 08 0e 00 1b 28
+        00 a8 06 1c a8 06 20 a3 06 1b 0f 06 28 13 06 28 0f 06 28
+        ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+        01 fc ff ff ff
+        38 1e cc 3e
+```
+
+The leading payload bytes include the same date/time representation: this
+packet contains `2026-08-14 00:27:40`. The remaining sensor fields have not yet
+been decoded. The original-server-compatible response is:
 
 ```text
 S -> C  aa 3c 57 01 00 95 69 ea 21 ba
         53 30 00 00 02 00 4f 4b 20 05 cc 3e
 ```
 
-The two-byte payload is ASCII `OK`. This is the clearest current evidence that
-the console accepted a downlink update.
+The two-byte payload is ASCII `OK`. The console acknowledged this with
+`EE/FF`, then continued normal status and sensor traffic. A second sensor
+upload arrived about five seconds later.
 
-### `57/00` and `21/01`: status exchange
+### `57/00`: session/configuration/status exchange
 
-Observed console request and exact original endpoint response:
+The console request has byte 12 set:
 
 ```text
 C -> S  aa 3c 57 01 00 95 69 ea 21 ba 57 00 01 00 00 00 59 04 cc 3e
-S -> C  aa 3c 57 01 00 95 69 ea 21 ba 21 01 00 01 00 00 24 04 cc 3e
 ```
 
-After the response, the console sends the same `57/00` packet again about
-170–220 ms later. With no further response to that immediate packet, the next
-request arrives roughly five seconds later. Treating every `57/00` identically
-created a 180–250 ms response storm and eventually `EE/FF` packets.
+Each of the first five identical requests advances a finite reply sequence:
 
-The current firmware uses a one-second suppression window to distinguish the
-immediate acknowledgement-like echo from the next request. This stabilizes the
-exchange, but it is a heuristic. The function is status/keepalive-like; there
-is **no evidence that it represents Wi-Fi signal strength**.
+```text
+S -> C  aa 3c 57 01 00 95 69 ea 21 ba 21 01 00 01 00 00 24 04 cc 3e
+S -> C  aa 3c 57 01 00 95 69 ea 21 ba 22 01 00 01 00 00 25 04 cc 3e
+S -> C  aa 3c 57 01 00 95 69 ea 21 ba 23 00 00 01 00 00 25 04 cc 3e
+S -> C  aa 3c 57 01 00 95 69 ea 21 ba 24 00 00 01 00 00 26 04 cc 3e
+S -> C  aa 3c 57 01 00 95 69 ea 21 ba 25 00 00 01 00 00 27 04 cc 3e
+```
+
+The console acknowledges each with another `57/00` about 180–200 ms later. It
+also emits `EE/FF` after the valid `23/00` reply, after which the sequence
+continues with `24/00`. After the sequence, the original endpoint replies to
+every subsequent request with a steady-state `57/00` whose byte 12 is clear:
+
+```text
+S -> C  aa 3c 57 01 00 95 69 ea 21 ba 57 00 00 00 00 00 58 04 cc 3e
+```
+
+The steady exchange then follows the console's roughly five-second cadence.
+There is no need for a response cooldown. Experimental replies with subtype
+`01` for functions after `22` provoked repeated `EE/F9` notices.
+
+This is a session/configuration/status exchange; there is **no evidence that it
+represents Wi-Fi signal strength**. Functions `21`–`25` affect console behavior.
+Standalone packets `21/00`, `22/00`, `23/01`, `24/01`, and `25/01` were all
+acknowledged after the initial session, but none changed the displayed unit;
+the values appear to be applied as part of the startup exchange.
+
+A subsequent startup test inverted all five values. The console completed the
+exchange but did not request `52/30` or `52/31`; it only uploaded `53/30`.
+This is strong evidence that `21/01` and `22/01` advertise current and forecast
+availability, respectively. The inverted startup values `23/01`–`25/01` also
+left the console in Fahrenheit. Restoring the exact original sequence
+`21/01, 22/01, 23/00, 24/00, 25/00` returned the console to Celsius. Therefore
+at least one of functions `23`–`25` controls the temperature unit or resets a
+group of local preferences; the individual function is not yet isolated.
 
 ### `00/00`: poll exchange
 
@@ -365,20 +421,49 @@ the checksum remains `02`.
 
 ## Observed sessions are not required ordering
 
-One successful session looked approximately like:
+A verified full cold start with the stable emulator produced:
 
 ```text
-AT configuration / AT+Z
+repeated AT configuration passes
+AT+Z
 01/01 request -> acknowledgement
 EE/FF notice  -> acknowledgement
 02/02 request -> 02/02 reply
-20/00 server trigger
+about 5 s
+52/30 request -> current/clock response
+about 5 s
+52/31 request -> forecast response
+53/30 upload  -> OK
+```
+
+The display reached solid Wi-Fi with four bars and showed Celsius, time,
+current conditions, pressure, and five-day forecast. The firmware did not send
+`20/00`, run a delayed task, or manually inject a weather packet. The delays
+above are the console's request cadence, not emulator timers.
+
+A warm ESP32 reset while the console retained its state instead produced:
+
+```text
+57/00 request -> 21/01
+57/00 request -> 22/01
+57/00 request -> 23/00
+EE/FF notice  -> acknowledgement
+57/00 request -> 24/00
+57/00 request -> 25/00
+57/00 request -> steady 57/00
+01/01 request -> acknowledgement
+57/00 request -> steady 57/00
 52/30 request -> current/clock response
 52/31 request -> forecast response
 53/30 upload  -> OK
-periodic 57/00 status exchanges
+EE/FF notice  -> acknowledgement
+periodic 57/00 and 53/30 exchanges
 occasional 00/00 poll exchanges
 ```
+
+In that warm-reset capture, the first `52/30` request arrived about five seconds
+after the steady session reply and `52/31` about five seconds after that. No
+`20/00` packet or manual injection was required in either case.
 
 This is a capture, not a state-machine specification. UDP packets may be lost,
 duplicated, delayed, or reordered. The console also repeats AT setup and binary
@@ -386,23 +471,20 @@ requests. A robust emulator must make each operation independently repeatable.
 
 ## Current firmware limitations
 
-The current checkpoint proves that the display can be driven, but is not yet a
-stable server emulator:
+The current firmware completes cold and warm sessions and receives the
+console's automatic `52/30`, `52/31`, and `53/30` traffic without a protocol
+timer or manual injection. Remaining limitations are:
 
-- The `02/02` handler blocks the only UART parser task for 25 seconds.
-- Duplicate `02/02` requests accumulate during that sleep and each later starts
-  another sleep.
-- `20/00` is tied to that special delay and assumed ordering.
-- `52/30` and `52/31` are answered only after matching requests; a stalled
-  handshake leaves the icon solid but the clock and forecast empty.
-- The weather packets are static captures and can become stale enough for the
-  console to ignore them.
-- `57/00` suppression is time-based because its immediate second packet is not
-  fully understood.
+- The weather packets contain a static 2026-08-14 timestamp and can become stale
+  enough for the console to ignore them.
+- The individual meanings of `21`–`25` are not fully decoded, although the
+  original endpoint's complete value sequence restores Celsius and enables
+  current/forecast requests.
 
 ## Remaining unknowns
 
-- Exact semantics of `EE/FF`, `02/02`, `20/00`, `57/00`, `21/01`, and `00/00`.
+- Exact semantics of `EE/FF`, `02/02`, `20/00`, the `21`–`25` session replies,
+  `57/00`, and `00/00`.
 - Exact rule for the opaque trailer byte before `CC 3E`.
 - Full field layout of `52/30`, especially condition, wind, and missing-value
   fields.
