@@ -150,6 +150,33 @@ The station identity is the original Lierda STA MAC:
 
 Server replies echo the first ten request bytes, including that identity.
 
+### Cloud location selection
+
+No captured console request contains coordinates, a city name, or another
+obvious location value. It does contain the original module MAC in every
+frame. Tests against the original endpoint also showed session behavior keyed
+to that MAC: requests sent from different UDP source sockets with the same MAC
+shared reply/session state, while a test MAC received no reply.
+
+The companion-app setup flow binds a device to an account and then asks for a
+location. Depending on the app/version, it obtains the phone location or lets
+the user choose a nearby city. This is described by the
+[Bresser WeatherSense manual](https://www.bresser.com/media/35/5e/05/1644322743/Manual_7001040_WIFI-4Cast_de-en-fr_BRESSER_v112020a.pdf?ts=1644322743)
+and the [Emax W4 manual](https://usermanual.wiki/Fuzhou-Emax-Electronic/W4).
+
+The best current model is therefore:
+
+```text
+phone location / selected city -> cloud account + device binding
+station MAC in UDP request      -> cloud location lookup -> weather reply
+```
+
+That lookup is an inference, but it fits both the packet captures and the app
+workflow. Public-IP geolocation could still be used as an initial default or
+fallback; there is no evidence that it is the primary location source after a
+device has been bound. Probes made with the original MAC likely receive the
+weather for the location still associated with that device in the cloud.
+
 UART reads are not packet boundaries. Several packets may arrive in one read,
 or one packet may be split across reads. A receiver must parse delimiters and
 validate the packet rather than treating each UART read as a frame.
