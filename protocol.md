@@ -428,7 +428,11 @@ That conversion gives plausible values for this capture:
 
 At the start of the first long-running MITM capture, eleven consecutive uploads
 had all 27 remote-channel bytes set to `ff`. Thus no remote channel was being
-uploaded, regardless of which channel the display was manually showing.
+uploaded, regardless of which channel the display was manually showing. A
+controlled display switch from channel 2 to channel 3 produced no additional
+UART or cloud frame; the uploads before and after it retained the same absent
+remote-channel blocks. Display channel selection therefore appears to be local
+state rather than an uploaded setting.
 
 The clean structural match, plausible decoded values, and absent-channel
 sentinels make the temperature/humidity mapping high confidence. Battery and
