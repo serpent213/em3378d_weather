@@ -137,7 +137,7 @@ offset  size  meaning
 11      1     subtype
 12..    n     function-specific fields and payload
 -4      1     checksum
--3      1     opaque trailer byte
+-3      1     high byte of the full pre-checksum sum
 -2      1     0xcc
 -1      1     0x3e ('>')
 ```
@@ -190,7 +190,8 @@ checksum = (1 + sum(all bytes from offset 10 through the byte before checksum))
            modulo 256
 ```
 
-Bytes `0..9`, the opaque trailer byte, `CC`, and `3E` are not included.
+Bytes `0..9`, the following sum-high byte, `CC`, and `3E` are not included in
+this low-byte checksum.
 
 Examples:
 
@@ -199,10 +200,16 @@ Examples:
 - The captured 54-byte current-weather response calculates to `7d`.
 - The captured 63-byte forecast response calculates to `4c`.
 
-The following trailer byte was `04` on all 20-byte packets, `05` on the 22-byte
-`OK` packet, `0e` on the 54-byte current packet, and `0f` on the 63-byte
-forecast packet. It correlates with packet size, but its exact calculation and
-meaning are **unknown**.
+The following byte is the high byte of the sum of every byte from offset 0
+through the byte before the checksum:
+
+```text
+sum_high = (sum(all bytes before checksum) >> 8) modulo 256
+```
+
+This rule matched all 808 unique short and long frames in the first long-running
+capture. Together, `checksum` and `sum_high` are sufficient to construct packets
+with dynamic timestamps and weather values.
 
 ## Observed functions and exact packets
 
@@ -662,10 +669,9 @@ timer or manual injection. Remaining limitations are:
 - Exact meaning of the low byte in the observed `EE/F8`, `EE/FC`..`EE/FF` retry
   family, plus the semantics of `02/02`, `20/00`, the `21`–`25` session replies,
   `57/00`, and `00/00`.
-- Exact rule for the opaque trailer byte before `CC 3E`.
-- Full field layout of `52/30`, especially condition, wind, and missing-value
-  fields.
-- Exact meaning of the first three bytes in each seven-byte forecast record.
+- Full field layout of `52/30` offsets 21..33 and their missing-value rules.
+- Complete `52/31` condition/icon code table, confirmation that record byte 1 is
+  precipitation probability, and the meaning of record byte 2.
 - Exact `53/30` battery-field and per-bit remote-status meanings on this model.
 - Whether a valid server may proactively send `52` responses or must first
   provoke the matching requests.
