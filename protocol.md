@@ -49,6 +49,40 @@ The replacement must emulate both layers. AT setup and the binary server
 protocol are separate state machines; a successful Wi-Fi icon does not prove
 that the binary server handshake completed.
 
+## Cloud backend: device UDP and app HTTPS
+
+The device-facing UDP service and the WeatherSense app API are hosted on the
+same backend. On 2026-08-14, both `connect.emaxlife.net:10000` and
+`app.emaxlife.net` resolved to `47.52.149.125`.
+
+The third-party Home Assistant integration
+[ar-cyber/emax_weather](https://github.com/ar-cyber/emax_weather) implements the
+app-facing HTTPS API at `https://app.emaxlife.net/V1.0`:
+
+```text
+POST /account/login
+GET  /weather/devData/getRealtime
+GET  /weather/devData/getRecord
+GET  /weather/getBindedDevice
+```
+
+It hashes the password as MD5 of `password + "emax@pwd123"`, then supplies the
+returned token in the `emaxToken` header. Its realtime schema includes top-level
+fields such as `deviceMac`, `devTimezone`, `devTime`, `wirelessStatus`,
+`powerStatus`, `weatherStatus`, and `atmos`, plus a `sensorDatas` list. This may
+provide a useful second view of what the backend stores after `53/30` uploads.
+
+This integration does not implement the console UART or UDP protocol and has no
+captured API responses or tests. It also assumes a newer/richer device family:
+sensor types include wind, rainfall, noise, light, and UV; comments treat remote
+channels 1..3 as unusable and mention wind channel 99. Those details conflict
+with this EM3378D's three working RF channels and must not be copied into the
+UART decoder without independent evidence.
+
+As of the same date, the HTTPS certificate was expired and the integration
+disabled TLS verification. The code is therefore useful as reverse-engineering
+reference, not suitable to adopt unchanged for credentials or production use.
+
 ## Lierda AT command mode
 
 ### Entering command mode
