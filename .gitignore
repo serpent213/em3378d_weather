@@ -1,6 +1,7 @@
 .DS_Store
 *.swp
 *~
+__pycache__/
 
 # ESP-IDF
 firmware/build/
@@ -8,3 +9,16 @@ firmware/sdkconfig
 firmware/sdkconfig.old
 firmware/dependencies.lock
 firmware/managed_components/
+firmware/standalone/build/
+firmware/standalone/sdkconfig
+firmware/standalone/sdkconfig.old
+firmware/standalone/dependencies.lock
+firmware/standalone/managed_components/
+firmware/mitm/build/
+firmware/mitm/sdkconfig
+firmware/mitm/sdkconfig.old
+firmware/mitm/dependencies.lock
+firmware/mitm/managed_components/
+
+# MITM captures
+captures/

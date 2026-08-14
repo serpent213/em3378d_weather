@@ -509,6 +509,20 @@ current conditions, pressure, and five-day forecast. The firmware did not send
 `20/00`, run a delayed task, or manually inject a weather packet. The delays
 above are the console's request cadence, not emulator timers.
 
+A later combined console/ESP cold start was captured through the USB-only MITM
+firmware and host UDP relay to the original Emax endpoint. USB disappeared and
+re-enumerated during the power cycle; after the relay reopened it, the console
+completed this real-server exchange:
+
+```text
+01/01 -> EE/FF -> 02/02 -> 52/30 -> 52/31 -> 53/30
+```
+
+Every request received a server reply, no cloud reply was dropped, and the
+display showed solid Wi-Fi with plausible time, current weather, and forecast.
+This independently confirms that the sequence above is natural console/server
+behavior rather than an artifact of the standalone emulator.
+
 A warm ESP32 reset while the console retained its state instead produced:
 
 ```text
@@ -566,8 +580,11 @@ timer or manual injection. Remaining limitations are:
 ## Related material
 
 - [`hardware.md`](hardware.md) documents the board and original Lierda module.
-- [`firmware/main/main.c`](firmware/main/main.c) is the current ESP32-C6
+- [`firmware/standalone/main/main.c`](firmware/standalone/main/main.c) is the current ESP32-C6
   replacement implementation and UART logger.
+- [`firmware/mitm/main/main.c`](firmware/mitm/main/main.c) and
+  [`tools/emax_proxy.py`](tools/emax_proxy.py) provide transparent USB capture
+  and host-side UDP relay to the original endpoint.
 - [matjon/em3371-controller](https://github.com/matjon/em3371-controller) is a
   useful reference for the older EM3371/LivingSense family, but it is not a
   perfect protocol match for this color-display EM3378D.
