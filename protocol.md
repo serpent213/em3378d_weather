@@ -419,13 +419,33 @@ The four future rows round exactly to the eight high/low values observed on the
 display at 03:03 CEST. A second observation at 13:43 CEST also matched all eight
 visible high/low values exactly, confirming both the record order and encoding.
 
-Observed icon-code renderings include `00` as sunny, `06` as sun with clouds,
-`08` as sun with clouds, and `0a` as cloudy. The number of visible cloud shapes
-can differ between the large Today panel and the smaller future panels. Byte 1
-has so far taken decimal values 0, 10, 20, and 30; the Today value `00` matched
-the displayed 0% rain value at both observation times. This makes precipitation
-probability the leading interpretation, but non-zero values have not yet been
-matched to a displayed percentage.
+The W4 manual names 20 display conditions, in this order:
+
+```text
+Sunny          Mostly sunny   Partly cloudy  Mostly cloudy  Cloudy
+Patchy Rain    Mostly Rain    Showers        Heavy Rain     Thunder Rain
+Rain and Hail  Hail           Snow and Hail  Patchy Snow    Mostly Snow
+Snow shower    Heavy Snow     Rain and Snow  Foggy or Haze  Windy
+```
+
+Visual comparisons with the manual artwork currently decode four icon values:
+
+| Code | Condition | Evidence |
+|---:|---|---|
+| `00` | Sunny | Today panel at 03:03 CEST |
+| `06` | Partly cloudy | +1-day panel at 03:03: sun and two clouds |
+| `08` | Mostly cloudy | +1-day panel at 13:43: sun and three clouds |
+| `0a` | Cloudy | future panels at both times: clouds without sun |
+
+The number and placement of visible cloud shapes differ between the large Today
+panel and the smaller future panels. For example, the same `08` code appeared
+with two clouds in Today and three in +1 day. The observed values are all even,
+but there is not yet enough evidence to extrapolate the other 16 mappings.
+
+Byte 1 has so far taken decimal values 0, 10, 20, and 30; the Today value `00`
+matched the displayed 0% rain value at both observation times. This makes
+precipitation probability the leading interpretation, but non-zero values have
+not yet been matched to a displayed percentage.
 
 Injecting this fresh forecast caused the station to accept and display plausible
 forecast data, then immediately upload `53/30`. An older response dated the
@@ -577,6 +597,22 @@ left the console in Fahrenheit. Restoring the exact original sequence
 at least one of functions `23`–`25` controls the temperature unit or resets a
 group of local preferences; the individual function is not yet isolated.
 
+The W4 manual's local settings present temperature, pressure, and wind units in
+that order. This makes `23`, `24`, and `25` plausible respective unit-setting
+functions, but only the group has been tested and this mapping remains a
+hypothesis. The app manual also exposes temperature and pressure unit settings,
+so the startup exchange may be synchronizing account/app preferences to the
+console. No periodic `57/00` request contains a changing settings payload, and
+we have not yet observed a local button change upload a unit setting.
+
+The same manual distinguishes the local clock alarm from app-configured indoor
+and remote-sensor temperature/humidity alarms. It says app alarm settings are
+applied when the base next opens Wi-Fi and that an activated alarm is reported
+back to the app. Such configuration or alarm events have not occurred in the
+capture, so their UART representation is unknown. The W4 LCD inventory contains
+no moon-phase field; moon phase in other Emax models should not be assigned to
+an unknown W4 payload field without packet or display evidence.
+
 ### `00/00`: poll exchange
 
 Observed request and exact original endpoint response:
@@ -697,6 +733,9 @@ timer or manual injection. Remaining limitations are:
 
 ## Related material
 
+- [Emax W4 user manual](https://fcc.report/FCC-ID/WEC-W4/3824650.pdf) provides
+  the display inventory, local/app settings, alarm behavior, and 20-condition
+  weather-icon legend used for visual comparisons.
 - [`hardware.md`](hardware.md) documents the board and original Lierda module.
 - [`firmware/standalone/main/main.c`](firmware/standalone/main/main.c) is the current ESP32-C6
   replacement implementation and UART logger.
