@@ -237,6 +237,20 @@ it after accepting the exact `23/00` session reply and again after a successful
 `EE/F9` packet was observed after invalid experimental session replies and is
 more likely an actual rejection indicator.
 
+### `EE/FD`: current-weather retry or acknowledgement
+
+Observed console packet:
+
+```text
+C -> S  aa 3c 57 01 00 95 69 ea 21 ba ee fd 00 00 00 00 ec 05 cc 3e
+```
+
+In the first long-running MITM capture, the console sent this packet three times
+after receiving a periodic `52/30` current-weather response. The original server
+answered each `EE/FD` with the same `52/30` response. After the third repeat, the
+console continued normally with a `52/31` request. Its exact meaning is unknown;
+the successful continuation shows that it is not necessarily a terminal error.
+
 ### `02/02`: early session handshake
 
 ```text
@@ -412,6 +426,10 @@ That conversion gives plausible values for this capture:
 | Remote channel 1 | 18.4 °C, 40% | 18.6 °C, 40% | 18.4 °C, 40% |
 | Remote channels 2 and 3 | unavailable | unavailable | unavailable |
 
+At the start of the first long-running MITM capture, eleven consecutive uploads
+had all 27 remote-channel bytes set to `ff`. Thus no remote channel was being
+uploaded, regardless of which channel the display was manually showing.
+
 The clean structural match, plausible decoded values, and absent-channel
 sentinels make the temperature/humidity mapping high confidence. Battery and
 lost-sensor bit assignments still need model-specific testing. This capture
@@ -565,8 +583,8 @@ timer or manual injection. Remaining limitations are:
 
 ## Remaining unknowns
 
-- Exact semantics of `EE/FF`, `02/02`, `20/00`, the `21`–`25` session replies,
-  `57/00`, and `00/00`.
+- Exact semantics of `EE/FF`, `EE/FD`, `02/02`, `20/00`, the `21`–`25` session
+  replies, `57/00`, and `00/00`.
 - Exact rule for the opaque trailer byte before `CC 3E`.
 - Full field layout of `52/30`, especially condition, wind, and missing-value
   fields.
