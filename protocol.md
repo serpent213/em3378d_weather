@@ -67,17 +67,37 @@ GET  /weather/getBindedDevice
 ```
 
 It hashes the password as MD5 of `password + "emax@pwd123"`, then supplies the
-returned token in the `emaxToken` header. Its realtime schema includes top-level
-fields such as `deviceMac`, `devTimezone`, `devTime`, `wirelessStatus`,
-`powerStatus`, `weatherStatus`, and `atmos`, plus a `sensorDatas` list. This may
-provide a useful second view of what the backend stores after `53/30` uploads.
+returned token in the `emaxToken` header. An authorized read-only query of the
+account bound to this console confirmed that the API returns the exact UART MAC
+and identifies the device as backend type 87.
 
-This integration does not implement the console UART or UDP protocol and has no
-captured API responses or tests. It also assumes a newer/richer device family:
-sensor types include wind, rainfall, noise, light, and UV; comments treat remote
-channels 1..3 as unusable and mention wind channel 99. Those details conflict
-with this EM3378D's three working RF channels and must not be copied into the
-UART decoder without independent evidence.
+The bound-device record contains country, city, latitude/longitude, named time
+zone, UTC offset, and DST state saved during provisioning. This proves that the
+backend knows the console's forecast location from account/device metadata, not
+from current IP geolocation.
+
+The realtime response is a second view of the UART data:
+
+| App API field | UART/backend relationship |
+|---|---|
+| `sensorDatas`, type 1 | `53/30` temperature blocks, retained in Fahrenheit |
+| `sensorDatas`, type 2 | `53/30` humidity blocks |
+| channels 0..3 | indoor plus the three RF channels, including missing sentinels |
+| `powerStatus` | `53/30` payload offset 45 |
+| `wirelessStatus` | `53/30` payload offset 46; observed `207 = 0xcf` for channel 3 |
+| `atmos` | current backend pressure; matched `52/30` pressure exactly |
+| `weatherStatus` | upstream current-condition code; translation to the LCD code described under `52/31` |
+
+For example, API indoor `80.4 °F, 35%` matched raw `53/30` bytes
+`a8 06 23`, and channel-3 `88.3 °F, 25%` matched `f7 06 19`. The history API
+contains hourly snapshots of these decoded uploads.
+
+The API always adds empty channel-99 placeholders for pressure, wind, rainfall,
+noise, light, and UV, even though this device only supplies pressure. The
+integration's comments that channels 1..3 should be ignored are therefore a bug
+for this EM3378D, not evidence of a different UART channel layout. The
+integration still has no tests or captured API fixtures and should be treated as
+rough reference code rather than an authoritative decoder.
 
 As of the same date, the HTTPS certificate was expired and the integration
 disabled TLS verification. The code is therefore useful as reverse-engineering
@@ -198,18 +218,18 @@ the user choose a nearby city. This is described by the
 [Bresser WeatherSense manual](https://www.bresser.com/media/35/5e/05/1644322743/Manual_7001040_WIFI-4Cast_de-en-fr_BRESSER_v112020a.pdf?ts=1644322743)
 and the [Emax W4 manual](https://usermanual.wiki/Fuzhou-Emax-Electronic/W4).
 
-The best current model is therefore:
+An authorized app-API query confirmed that the account's bound-device record
+for this exact MAC stores country, city, coordinates, named time zone, UTC
+offset, and DST state. The model is therefore confirmed:
 
 ```text
 phone location / selected city -> cloud account + device binding
 station MAC in UDP request      -> cloud location lookup -> weather reply
 ```
 
-That lookup is an inference, but it fits both the packet captures and the app
-workflow. Public-IP geolocation could still be used as an initial default or
-fallback; there is no evidence that it is the primary location source after a
-device has been bound. Probes made with the original MAC likely receive the
-weather for the location still associated with that device in the cloud.
+Public-IP geolocation could still be used as an initial setup default or
+fallback, but it is not needed after binding. Probes made with the original MAC
+receive weather for the location associated with that device in the cloud.
 
 UART reads are not packet boundaries. Several packets may arrive in one read,
 or one packet may be split across reads. A receiver must parse delimiters and
@@ -467,14 +487,18 @@ Visual comparisons currently characterize four icon values:
 | Code | Interpretation | Evidence |
 |---:|---|---|
 | `00` | Sunny | Today panel at 03:03 CEST |
-| `06` | cloud-family condition; exact manual label unknown | +1 day at 03:03 showed sun and two clouds; Today at 17:03 showed three alternately blinking clouds |
-| `08` | cloud-family condition; exact manual label unknown | Today at 13:43 showed sun and two clouds, while +1 day showed sun and three clouds |
+| `06` | Mostly cloudy | simultaneous app `weatherStatus = 28`, UART Today code `06`, and three-cloud Today animation |
+| `08` | cloud-family condition, likely Partly cloudy | Today at 13:43 showed sun and two clouds, while +1 day showed sun and three clouds |
 | `0a` | Cloudy | future panels at 03:03 and 13:43 showed clouds without sun |
 
 The same code can render differently in the large animated Today panel and the
-smaller future panels. This prevents assigning `06` and `08` to the manual's
-Partly/Mostly cloudy labels from cloud counts alone. The observed values are all
-even, but there is not yet enough evidence to extrapolate the other mappings.
+smaller future panels, so cloud counts alone are not sufficient. However, an
+authorized app-API query provided a simultaneous upstream condition code:
+`weatherStatus = 28` while the `52/31` Today record was `06` and the display
+showed its three-cloud animation. Code 28 is the legacy Yahoo Weather condition
+for Mostly cloudy (day), establishing that the backend translates upstream
+condition 28 to LCD code `06`. The observed LCD values are all even, but there
+is not yet enough evidence to extrapolate the other mappings.
 
 Byte 1 has so far taken decimal values 0, 10, 20, and 30; the Today value `00`
 matched the displayed 0% rain value at both observation times. This makes
@@ -516,8 +540,8 @@ bytes of the older EM3371 sensor layout documented by
 | 18..26 | 9 | remote channel 1 current, maximum, and minimum temperature/humidity |
 | 27..35 | 9 | remote channel 2; all `ff` when absent |
 | 36..44 | 9 | remote channel 3; all `ff` when absent |
-| 45 | 1 | battery-status bit field, not confirmed on this model |
-| 46 | 1 | remote-presence/status bit field |
+| 45 | 1 | `powerStatus`; observed API and UART value `01` |
+| 46 | 1 | `wirelessStatus`; remote-presence/status bit field |
 | 47..48 | 2 | local pressure in hPa, little-endian, or `ff ff` if unavailable |
 | 49 | 1 | local forecast value, or `ff` if unavailable |
 
@@ -546,7 +570,8 @@ UART or cloud frame; the uploads before and after it retained the same absent
 remote-channel blocks. Display channel selection therefore appears to be local
 state rather than an uploaded setting.
 
-Later RF observations map payload offset 46 to channel presence:
+Later RF observations and the app API map payload offset 46 to the backend's
+`wirelessStatus` and to channel presence:
 
 | Present remote channel | Offset 46 |
 |---|---|
@@ -566,12 +591,14 @@ expires stale RF readings after roughly two hours. A subsequently restored
 channel-3 sensor changed from `ff` to live, varying values and changed offset 46
 to `cf`, confirming the channel-3 block assignment.
 
-The clean structural match, plausible decoded values, and absent-channel
-sentinels make the temperature/humidity mapping high confidence. The battery
-field and the individual meanings of each remote-status bit still need
-model-specific testing. This capture has `ff ff` for uploaded pressure even
-though the display showed 1022.0 hPa; that displayed pressure came from the
-downloaded `52/30` cloud-weather packet.
+The clean structural match, app-API values, and absent-channel sentinels make
+the temperature/humidity mapping confirmed. Offset 45 is named `powerStatus` by
+the API, although its individual values still need testing. The individual
+meanings of each `wirelessStatus` bit also remain unknown. This capture has
+`ff ff` for uploaded pressure even though the display showed 1022.0 hPa; that
+displayed pressure came from the downloaded `52/30` cloud-weather packet. The
+API's `atmos` value follows that backend pressure when local uploaded pressure
+is unavailable.
 
 Payload offset 8 was `01` in the first `53/30` upload after every hourly
 `52/30`/`52/31` download, then returned to `00` in the next upload. It therefore
@@ -780,7 +807,7 @@ timer or manual injection. Remaining limitations are:
 - Full field layout of `52/30` offsets 21..33 and their missing-value rules.
 - Complete `52/31` condition/icon code table, confirmation that record byte 1 is
   precipitation probability, and the meaning of record byte 2.
-- Exact `53/30` battery-field and per-bit remote-status meanings on this model.
+- Exact `53/30` `powerStatus` values and per-bit `wirelessStatus` meanings.
 - Whether a valid server may proactively send `52` responses or must first
   provoke the matching requests.
 - Whether the console validates only date freshness or additional session data
