@@ -304,13 +304,13 @@ Decoded payload fields:
 |---:|---|---|---|
 | 0 | `81 0e` | unknown session/location field | unknown |
 | 2..7 | `1a 08 0e 00 1b 27` | 2026-08-14 00:27:39 | decoded |
-| 8..9 | `36 06` | current temperature = 20.6 °C | high |
-| 10 | `2e` | humidity = 46% | high |
-| 11..12 | `64 05` | dew point = 8.9 °C | high |
-| 13..14 | `04 06` | feels-like temperature = 17.8 °C | high |
+| 8..9 | `36 06` | cloud current temperature = 20.6 °C | high; not directly displayed |
+| 10 | `2e` | cloud humidity = 46% | high; not directly displayed |
+| 11..12 | `64 05` | cloud dew point = 8.9 °C | high; not directly displayed |
+| 13..14 | `04 06` | feels-like temperature = 17.8 °C | confirmed from display |
 | 15..16 | `ec 27` | pressure, LE / 10 = **1022.0 hPa** | decoded from display |
-| 17..18 | `8c 00` | likely wind direction = 140° | hypothesis |
-| 19..20 | `a6 04` | likely wind speed, LE / 100 = 11.90 km/h | hypothesis |
+| 17..18 | `8c 00` | wind speed, LE / 10 = 14.0 km/h | confirmed from display |
+| 19..20 | `a6 04` | wind direction, LE / 10 = 119.0° | confirmed from display |
 | 21..33 | remaining bytes | other current conditions and unavailable sentinels | unknown |
 
 The three current-condition temperatures use the same inherited encoding as
@@ -325,14 +325,16 @@ Offsets 11..12 are identified as dew point because they agree with the value
 calculated independently from offsets 8..10. For example, two hourly packets
 decoded as follows:
 
-| Display time | Temperature | Humidity | Dew point | Feels like | Pressure | Wind candidates |
+| Display time | Temperature | Humidity | Dew point | Feels like | Pressure | Wind |
 |---|---:|---:|---:|---:|---:|---|
-| 03:03 CEST | 17.8 °C | 59% | 9.4 °C | 15.6 °C | 1021.0 hPa | 100°, 10.0 km/h |
-| 13:43 CEST | 30.6 °C | 27% | 9.4 °C | 27.8 °C | 1018.0 hPa | 140°, 16.0 km/h |
+| 03:03 CEST | 17.8 °C | 59% | 9.4 °C | 15.6 °C | 1021.0 hPa | 10.0 km/h, 100.0° (E) |
+| 13:43 CEST | 30.6 °C | 27% | 9.4 °C | 27.8 °C | 1018.0 hPa | 14.0 km/h, 160.0° (SSE) |
 
-The wind fields remain a hypothesis pending a display comparison. Their values
-changed over the capture like plausible direction in degrees and speed in
-hundredths of km/h.
+The console does not display the cloud temperature, humidity, or dew point; its
+temperature/humidity areas show local sensors instead. It does display the
+cloud feels-like value. Two visual comparisons confirmed feels-like, pressure,
+wind speed, and wind direction. Direction is rounded to the normal 16-point
+compass label: 100° displays as E and 160° as SSE.
 
 The current-response timestamp is what sets the console clock. A manually
 injected fresh current response restored both time and pressure. An old-dated
