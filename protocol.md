@@ -304,12 +304,35 @@ Decoded payload fields:
 |---:|---|---|---|
 | 0 | `81 0e` | unknown session/location field | unknown |
 | 2..7 | `1a 08 0e 00 1b 27` | 2026-08-14 00:27:39 | decoded |
-| 8..9 | `36 06` | likely current temperature, signed LE / 100 = 15.90 °C | hypothesis |
-| 10 | `2e` | likely humidity = 46% | hypothesis |
-| 11..12 | `64 05` | likely feels-like temperature, signed LE / 100 = 13.80 °C | hypothesis |
-| 13..14 | `04 06` | current-condition/icon fields | hypothesis |
+| 8..9 | `36 06` | current temperature = 20.6 °C | high |
+| 10 | `2e` | humidity = 46% | high |
+| 11..12 | `64 05` | dew point = 8.9 °C | high |
+| 13..14 | `04 06` | feels-like temperature = 17.8 °C | high |
 | 15..16 | `ec 27` | pressure, LE / 10 = **1022.0 hPa** | decoded from display |
-| 17..33 | remaining bytes | wind/other current conditions and unavailable sentinels | unknown |
+| 17..18 | `8c 00` | likely wind direction = 140° | hypothesis |
+| 19..20 | `a6 04` | likely wind speed, LE / 100 = 11.90 km/h | hypothesis |
+| 21..33 | remaining bytes | other current conditions and unavailable sentinels | unknown |
+
+The three current-condition temperatures use the same inherited encoding as
+sensor uploads and forecast temperatures:
+
+```text
+fahrenheit = raw / 10 - 90
+celsius = (fahrenheit - 32) * 5 / 9
+```
+
+Offsets 11..12 are identified as dew point because they agree with the value
+calculated independently from offsets 8..10. For example, two hourly packets
+decoded as follows:
+
+| Display time | Temperature | Humidity | Dew point | Feels like | Pressure | Wind candidates |
+|---|---:|---:|---:|---:|---:|---|
+| 03:03 CEST | 17.8 °C | 59% | 9.4 °C | 15.6 °C | 1021.0 hPa | 100°, 10.0 km/h |
+| 13:43 CEST | 30.6 °C | 27% | 9.4 °C | 27.8 °C | 1018.0 hPa | 140°, 16.0 km/h |
+
+The wind fields remain a hypothesis pending a display comparison. Their values
+changed over the capture like plausible direction in degrees and speed in
+hundredths of km/h.
 
 The current-response timestamp is what sets the console clock. A manually
 injected fresh current response restored both time and pressure. An old-dated
@@ -349,22 +372,34 @@ two-byte prefix and six-byte timestamp as `52/30`. The remaining 35 bytes form
 five records of seven bytes each:
 
 ```text
-byte 0      condition/icon field A (hypothesis)
-byte 1      condition/icon field B (hypothesis)
+byte 0      condition/icon code
+byte 1      likely precipitation probability in percent
 byte 2      unknown; 0xff in this capture
-bytes 3..4  daily high temperature, signed LE / 100
-bytes 5..6  daily low temperature, signed LE / 100
+bytes 3..4  daily high temperature, inherited Fahrenheit-offset encoding
+bytes 5..6  daily low temperature, inherited Fahrenheit-offset encoding
 ```
 
 The captured high/low pairs decode as:
 
 | Day slot | High | Low | Leading bytes |
 |---:|---:|---:|---|
-| 1 | 18.60 °C | 14.90 °C | `00 00 ff` |
-| 2 | 18.30 °C | 15.40 °C | `06 00 ff` |
-| 3 | 16.70 °C | 14.90 °C | `08 00 ff` |
-| 4 | 15.60 °C | 14.50 °C | `0a 1e ff` |
-| 5 | 16.10 °C | 14.10 °C | `0a 00 ff` |
+| Today | 35.6 °C | 15.0 °C | `00 00 ff` |
+| +1 day | 33.9 °C | 17.8 °C | `06 00 ff` |
+| +2 days | 25.0 °C | 15.0 °C | `08 00 ff` |
+| +3 days | 18.9 °C | 12.8 °C | `0a 1e ff` |
+| +4 days | 21.7 °C | 10.6 °C | `0a 00 ff` |
+
+The four future rows round exactly to the eight high/low values observed on the
+display at 03:03 CEST. A second observation at 13:43 CEST also matched all eight
+visible high/low values exactly, confirming both the record order and encoding.
+
+Observed icon-code renderings include `00` as sunny, `06` as sun with clouds,
+`08` as sun with clouds, and `0a` as cloudy. The number of visible cloud shapes
+can differ between the large Today panel and the smaller future panels. Byte 1
+has so far taken decimal values 0, 10, 20, and 30; the Today value `00` matched
+the displayed 0% rain value at both observation times. This makes precipitation
+probability the leading interpretation, but non-zero values have not yet been
+matched to a displayed percentage.
 
 Injecting this fresh forecast caused the station to accept and display plausible
 forecast data, then immediately upload `53/30`. An older response dated the
