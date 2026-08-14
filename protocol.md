@@ -221,35 +221,28 @@ S -> C  aa 3c 57 01 00 95 69 ea 21 ba 01 01 01 01 00 00 05 04 cc 3e
 
 The reply changes offset 13 from `00` to `01` and updates the checksum.
 
-### `EE/FF`: session notice or acknowledgement
+### `EE/F8`, `EE/FC`, `EE/FD`, `EE/FE`, `EE/FF`: response retry family
 
-Observed console packet:
+Example console packets:
 
 ```text
+C -> S  aa 3c 57 01 00 95 69 ea 21 ba ee f8 00 00 00 00 e7 05 cc 3e
+C -> S  aa 3c 57 01 00 95 69 ea 21 ba ee fd 00 00 00 00 ec 05 cc 3e
 C -> S  aa 3c 57 01 00 95 69 ea 21 ba ee ff 00 00 00 00 ee 05 cc 3e
 ```
 
-The original endpoint was observed returning the same canonical `01/01`
-acknowledgement shown above. The semantic meaning of `EE/FF` is not decoded. It
-occurs during successful traffic as well as recovery traffic: the console sent
-it after accepting the exact `23/00` session reply and again after a successful
-`53/30` upload. It must not be interpreted as an error by itself. The related
-`EE/F9` packet was observed after invalid experimental session replies and is
-more likely an actual rejection indicator.
+A 12-hour-40-minute MITM capture contained 99 packets from this family: 7
+`EE/F8`, 4 `EE/FC`, 40 `EE/FD`, 2 `EE/FE`, and 46 `EE/FF`. For every one, the
+original endpoint returned a byte-for-byte copy of its immediately preceding
+datagram. Repeated response types included `01/01`, `52/30`, `52/31`, `53/30`,
+and `57/00`.
 
-### `EE/FD`: current-weather retry or acknowledgement
-
-Observed console packet:
-
-```text
-C -> S  aa 3c 57 01 00 95 69 ea 21 ba ee fd 00 00 00 00 ec 05 cc 3e
-```
-
-In the first long-running MITM capture, the console sent this packet three times
-after receiving a periodic `52/30` current-weather response. The original server
-answered each `EE/FD` with the same `52/30` response. After the third repeat, the
-console continued normally with a `52/31` request. Its exact meaning is unknown;
-the successful continuation shows that it is not necessarily a terminal error.
+This establishes the server action: retain the last response and replay it for
+any observed member of this family. The low-byte distinctions and the reason
+the console requests a retry remain unknown. These packets occur during
+otherwise successful traffic and are not terminal errors. The related `EE/F9`
+packet was observed after invalid experimental session replies but has not yet
+been captured against the original endpoint.
 
 ### `02/02`: early session handshake
 
@@ -321,6 +314,10 @@ Decoded payload fields:
 The current-response timestamp is what sets the console clock. A manually
 injected fresh current response restored both time and pressure. An old-dated
 response can be ignored silently by the console.
+
+During a 12-hour-40-minute original-server capture, the console requested
+`52/30` close to the top of every hour and requested `52/31` about five seconds
+later. The server never needed to initiate an update with `20/00`.
 
 The static packet currently compiled into the firmware is this accepted
 2026-08-14 capture; it is not yet a complete field encoder.
@@ -405,7 +402,7 @@ bytes of the older EM3371 sensor layout documented by
 | 27..35 | 9 | remote channel 2; all `ff` when absent |
 | 36..44 | 9 | remote channel 3; all `ff` when absent |
 | 45 | 1 | battery-status bit field, not confirmed on this model |
-| 46 | 1 | lost-sensor/status bit field, not confirmed on this model |
+| 46 | 1 | remote-presence/status bit field |
 | 47..48 | 2 | local pressure in hPa, little-endian, or `ff ff` if unavailable |
 | 49 | 1 | local forecast value, or `ff` if unavailable |
 
@@ -434,11 +431,32 @@ UART or cloud frame; the uploads before and after it retained the same absent
 remote-channel blocks. Display channel selection therefore appears to be local
 state rather than an uploaded setting.
 
+Later RF observations map payload offset 46 to channel presence:
+
+| Present remote channel | Offset 46 |
+|---|---|
+| none | `ff` |
+| channel 1 | `fc` |
+| channel 2 | `f3` |
+| channel 3 | `cf` |
+
+The two bits associated with the present channel are cleared: bits 0..1 for
+channel 1, 2..3 for channel 2, and 4..5 for channel 3. The separate meaning of
+each bit remains unknown.
+
+One unchanged channel-1 reading and two unchanged channel-2 readings each
+remained in the upload block for approximately two hours and then reverted to
+all `ff`, with offset 46 returning to `ff`. This suggests that the console
+expires stale RF readings after roughly two hours. A subsequently restored
+channel-3 sensor changed from `ff` to live, varying values and changed offset 46
+to `cf`, confirming the channel-3 block assignment.
+
 The clean structural match, plausible decoded values, and absent-channel
-sentinels make the temperature/humidity mapping high confidence. Battery and
-lost-sensor bit assignments still need model-specific testing. This capture
-has `ff ff` for uploaded pressure even though the display showed 1022.0 hPa;
-that displayed pressure came from the downloaded `52/30` cloud-weather packet.
+sentinels make the temperature/humidity mapping high confidence. The battery
+field and the individual meanings of each remote-status bit still need
+model-specific testing. This capture has `ff ff` for uploaded pressure even
+though the display showed 1022.0 hPa; that displayed pressure came from the
+downloaded `52/30` cloud-weather packet.
 
 The original-server-compatible response is:
 
@@ -478,9 +496,10 @@ every subsequent request with a steady-state `57/00` whose byte 12 is clear:
 S -> C  aa 3c 57 01 00 95 69 ea 21 ba 57 00 00 00 00 00 58 04 cc 3e
 ```
 
-The steady exchange then follows the console's roughly five-second cadence.
-There is no need for a response cooldown. Experimental replies with subtype
-`01` for functions after `22` provoked repeated `EE/F9` notices.
+The startup exchange follows the console's roughly five-second cadence. Once
+settled, the console requests steady `57/00` status about once per minute. There
+is no need for a response cooldown. Experimental replies with subtype `01` for
+functions after `22` provoked repeated `EE/F9` notices.
 
 This is a session/configuration/status exchange; there is **no evidence that it
 represents Wi-Fi signal strength**. Functions `21`–`25` affect console behavior.
@@ -508,6 +527,22 @@ S -> C  aa 3c 57 01 00 95 69 ea 21 ba 00 00 00 01 00 00 02 04 cc 3e
 
 Its purpose is unknown. The response rearranges the two `01` state bytes while
 the checksum remains `02`.
+
+In the long-running capture, the steady cycle was:
+
+```text
+00/00 request -> response
+about 0.5 s
+57/00 request -> response
+about 5 s
+53/30 upload  -> OK
+about 55 s, then repeat
+```
+
+Two missing UDP replies to `00/00` caused the console to skip the rest of that
+minute's cycle and resume normally at the next poll. Two missing replies to
+`57/00` caused a `57/00` retry about five seconds later, after which the console
+continued with `53/30`. Thus neither loss required a new session.
 
 ## Observed sessions are not required ordering
 
@@ -587,13 +622,14 @@ timer or manual injection. Remaining limitations are:
 
 ## Remaining unknowns
 
-- Exact semantics of `EE/FF`, `EE/FD`, `02/02`, `20/00`, the `21`–`25` session
-  replies, `57/00`, and `00/00`.
+- Exact meaning of the low byte in the observed `EE/F8`, `EE/FC`..`EE/FF` retry
+  family, plus the semantics of `02/02`, `20/00`, the `21`–`25` session replies,
+  `57/00`, and `00/00`.
 - Exact rule for the opaque trailer byte before `CC 3E`.
 - Full field layout of `52/30`, especially condition, wind, and missing-value
   fields.
 - Exact meaning of the first three bytes in each seven-byte forecast record.
-- Exact `53/30` battery and lost-sensor bit assignments on this model.
+- Exact `53/30` battery-field and per-bit remote-status meanings on this model.
 - Whether a valid server may proactively send `52` responses or must first
   provoke the matching requests.
 - Whether the console validates only date freshness or additional session data
