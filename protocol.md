@@ -618,6 +618,14 @@ configuration value. Because both settings were changed together, this does not
 rule out a field hidden among normal sensor changes, but there is no positive
 evidence that either local preference was uploaded.
 
+A second test changed only Fahrenheit back to Celsius, leaving the language in
+German. While the settings menu was open, the normal minute-cycle UART traffic
+paused for about 83 seconds. On exit it resumed with the ordinary
+`00/00 -> 57/00 -> 53/30` sequence. Apart from timestamp and sensor readings,
+the first `53/30` payload after the change had the same fields as before. This is
+strong evidence that a local temperature-unit change is not uploaded during an
+established session.
+
 The same manual distinguishes the local clock alarm from app-configured indoor
 and remote-sensor temperature/humidity alarms. It says app alarm settings are
 applied when the base next opens Wi-Fi and that an activated alarm is reported
