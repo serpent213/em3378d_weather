@@ -343,6 +343,23 @@ cloud feels-like value. Two visual comparisons confirmed feels-like, pressure,
 wind speed, and wind direction. Direction is rounded to the normal 16-point
 compass label: 100° displays as E and 160° as SSE.
 
+Offsets 21..33 are partly dynamic. Across 15 distinct hourly responses they
+were:
+
+| Payload offsets | Interpretation | Observed values |
+|---:|---|---|
+| 21..24 | two unavailable 16-bit fields | always `ff ff ff ff` |
+| 25..26 | unknown little-endian field | `5`, later `7` |
+| 27..28 | unknown little-endian field | `7`, later `9` |
+| 29..30 | unknown little-endian field | changed hourly; `13` through `146` observed |
+| 31 | unavailable/unknown byte | always `ff` |
+| 32..33 | unknown little-endian field | always `100` (`64 00`) |
+
+The full offset-29 sequence was `69, 69, 83, 83, 76, 33, 28, 17, 30, 43, 43,
+39, 13, 123, 146`. Offsets 25 and 27 changed together from `5, 7` to `7, 9`
+at the 15:00 CEST update. None of these fields yet has a reliable correlation
+with a displayed value.
+
 The current-response timestamp is what sets the console clock. A manually
 injected fresh current response restored both time and pressure. An old-dated
 response can be ignored silently by the console.
