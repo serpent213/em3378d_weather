@@ -428,19 +428,19 @@ Rain and Hail  Hail           Snow and Hail  Patchy Snow    Mostly Snow
 Snow shower    Heavy Snow     Rain and Snow  Foggy or Haze  Windy
 ```
 
-Visual comparisons with the manual artwork currently decode four icon values:
+Visual comparisons currently characterize four icon values:
 
-| Code | Condition | Evidence |
+| Code | Interpretation | Evidence |
 |---:|---|---|
 | `00` | Sunny | Today panel at 03:03 CEST |
-| `06` | Partly cloudy | +1-day panel at 03:03: sun and two clouds |
-| `08` | Mostly cloudy | +1-day panel at 13:43: sun and three clouds |
-| `0a` | Cloudy | future panels at both times: clouds without sun |
+| `06` | cloud-family condition; exact manual label unknown | +1 day at 03:03 showed sun and two clouds; Today at 17:03 showed three alternately blinking clouds |
+| `08` | cloud-family condition; exact manual label unknown | Today at 13:43 showed sun and two clouds, while +1 day showed sun and three clouds |
+| `0a` | Cloudy | future panels at 03:03 and 13:43 showed clouds without sun |
 
-The number and placement of visible cloud shapes differ between the large Today
-panel and the smaller future panels. For example, the same `08` code appeared
-with two clouds in Today and three in +1 day. The observed values are all even,
-but there is not yet enough evidence to extrapolate the other 16 mappings.
+The same code can render differently in the large animated Today panel and the
+smaller future panels. This prevents assigning `06` and `08` to the manual's
+Partly/Mostly cloudy labels from cloud counts alone. The observed values are all
+even, but there is not yet enough evidence to extrapolate the other mappings.
 
 Byte 1 has so far taken decimal values 0, 10, 20, and 30; the Today value `00`
 matched the displayed 0% rain value at both observation times. This makes
@@ -477,7 +477,7 @@ bytes of the older EM3371 sensor layout documented by
 | 0 | 1 | protocol/version-like value (`01`) |
 | 1 | 1 | timezone-like value (`0e`) |
 | 2..7 | 6 | year, month, day, hour, minute, doubled seconds |
-| 8 | 1 | unknown status byte (`00`) |
+| 8 | 1 | hourly-weather-refresh status (`00` normally, briefly `01`) |
 | 9..17 | 9 | indoor current, maximum, and minimum temperature/humidity |
 | 18..26 | 9 | remote channel 1 current, maximum, and minimum temperature/humidity |
 | 27..35 | 9 | remote channel 2; all `ff` when absent |
@@ -538,6 +538,11 @@ field and the individual meanings of each remote-status bit still need
 model-specific testing. This capture has `ff ff` for uploaded pressure even
 though the display showed 1022.0 hPa; that displayed pressure came from the
 downloaded `52/30` cloud-weather packet.
+
+Payload offset 8 was `01` in the first `53/30` upload after every hourly
+`52/30`/`52/31` download, then returned to `00` in the next upload. It therefore
+tracks the hourly weather refresh in some way; its exact semantics remain
+unknown. It is not a persistent unit or language setting.
 
 The original-server-compatible response is:
 
@@ -604,6 +609,14 @@ hypothesis. The app manual also exposes temperature and pressure unit settings,
 so the startup exchange may be synchronizing account/app preferences to the
 console. No periodic `57/00` request contains a changing settings payload, and
 we have not yet observed a local button change upload a unit setting.
+
+At approximately 17:03 CEST, the console was changed locally from Celsius to
+Fahrenheit and from English to German. There was no immediate or additional
+UART/cloud exchange: only the normal `00/00`, `57/00`, and scheduled `53/30`
+traffic continued. The next sensor upload did not contain a distinguishable
+configuration value. Because both settings were changed together, this does not
+rule out a field hidden among normal sensor changes, but there is no positive
+evidence that either local preference was uploaded.
 
 The same manual distinguishes the local clock alarm from app-configured indoor
 and remote-sensor temperature/humidity alarms. It says app alarm settings are
