@@ -453,7 +453,7 @@ five records of seven bytes each:
 
 ```text
 byte 0      condition/icon code
-byte 1      likely precipitation probability in percent
+byte 1      precipitation probability in percent
 byte 2      unknown; 0xff in this capture
 bytes 3..4  daily high temperature, inherited Fahrenheit-offset encoding
 bytes 5..6  daily low temperature, inherited Fahrenheit-offset encoding
@@ -482,7 +482,7 @@ Rain and Hail  Hail           Snow and Hail  Patchy Snow    Mostly Snow
 Snow shower    Heavy Snow     Rain and Snow  Foggy or Haze  Windy
 ```
 
-Visual comparisons currently characterize four icon values:
+Visual comparisons currently characterize five icon values:
 
 | Code | Interpretation | Evidence |
 |---:|---|---|
@@ -490,6 +490,7 @@ Visual comparisons currently characterize four icon values:
 | `06` | Mostly cloudy | simultaneous app `weatherStatus = 28`, UART Today code `06`, and three-cloud Today animation |
 | `08` | cloud-family condition, likely Partly cloudy | Today at 13:43 showed sun and two clouds, while +1 day showed sun and three clouds |
 | `0a` | Cloudy | future panels at 03:03 and 13:43 showed clouds without sun |
+| `0b` | rain/showers-family condition | Today and +1 day showed the same light-rain symbol while both records contained `0b 28 ff`; the simultaneous app API reported `weatherStatus = 11` |
 
 The same code can render differently in the large animated Today panel and the
 smaller future panels, so cloud counts alone are not sufficient. However, an
@@ -497,13 +498,22 @@ authorized app-API query provided a simultaneous upstream condition code:
 `weatherStatus = 28` while the `52/31` Today record was `06` and the display
 showed its three-cloud animation. Code 28 is the legacy Yahoo Weather condition
 for Mostly cloudy (day), establishing that the backend translates upstream
-condition 28 to LCD code `06`. The observed LCD values are all even, but there
-is not yet enough evidence to extrapolate the other mappings.
+condition 28 to LCD code `06`. There is not yet enough evidence to extrapolate
+the other mappings from their numeric order.
 
-Byte 1 has so far taken decimal values 0, 10, 20, and 30; the Today value `00`
-matched the displayed 0% rain value at both observation times. This makes
-precipitation probability the leading interpretation, but non-zero values have
-not yet been matched to a displayed percentage.
+Byte 1 has taken decimal values 0, 10, 20, 30, 40, and 50. At 21:00 CEST on
+2026-08-15, the first two records were:
+
+```text
+Today  0b 28 ff 86 06 04 06
++1 day 0b 28 ff 72 06 aa 05
+```
+
+The display showed 40% rain for Today and the same light-rain symbol for Today
+and +1 day. This confirms that byte 1 is precipitation probability in percent;
+the identical `0b` values also identify the displayed rain-family condition.
+A read-only app-API query at 21:06 CEST simultaneously returned
+`weatherStatus = 11`, linking that upstream condition to LCD code `0b`.
 
 Injecting this fresh forecast caused the station to accept and display plausible
 forecast data, then immediately upload `53/30`. An older response dated the
@@ -805,8 +815,7 @@ timer or manual injection. Remaining limitations are:
   family, plus the semantics of `02/02`, `20/00`, the `21`–`25` session replies,
   `57/00`, and `00/00`.
 - Full field layout of `52/30` offsets 21..33 and their missing-value rules.
-- Complete `52/31` condition/icon code table, confirmation that record byte 1 is
-  precipitation probability, and the meaning of record byte 2.
+- Complete `52/31` condition/icon code table and the meaning of record byte 2.
 - Exact `53/30` `powerStatus` values and per-bit `wirelessStatus` meanings.
 - Whether a valid server may proactively send `52` responses or must first
   provoke the matching requests.
