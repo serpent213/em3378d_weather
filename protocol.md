@@ -261,9 +261,10 @@ through the byte before the checksum:
 sum_high = (sum(all bytes before checksum) >> 8) modulo 256
 ```
 
-This rule matched all 808 unique short and long frames in the first long-running
-capture. Together, `checksum` and `sum_high` are sufficient to construct packets
-with dynamic timestamps and weather values.
+In the completed 5-day-21-hour MITM run, all 55,204 transmitted and received
+cloud datagrams had the documented delimiters, version, station identity,
+payload length, checksum, and `sum_high`. Together, `checksum` and `sum_high`
+are sufficient to construct packets with dynamic timestamps and weather values.
 
 ## Observed functions and exact packets
 
@@ -292,18 +293,22 @@ C -> S  aa 3c 57 01 00 95 69 ea 21 ba ee fd 00 00 00 00 ec 05 cc 3e
 C -> S  aa 3c 57 01 00 95 69 ea 21 ba ee ff 00 00 00 00 ee 05 cc 3e
 ```
 
-A 12-hour-40-minute MITM capture contained 99 packets from this family: 7
-`EE/F8`, 4 `EE/FC`, 40 `EE/FD`, 2 `EE/FE`, and 46 `EE/FF`. For every one, the
-original endpoint returned a byte-for-byte copy of its immediately preceding
-datagram. Repeated response types included `01/01`, `52/30`, `52/31`, `53/30`,
-and `57/00`.
+A completed 5-day-21-hour MITM capture contained 2,119 packets from this family:
+628 `EE/F8`, 200 `EE/FC`, 242 `EE/FD`, 75 `EE/FE`, and 974 `EE/FF`. The original
+endpoint answered 2,110 of them; every answer was a byte-for-byte copy of its
+immediately preceding datagram. The remaining nine received no UDP response,
+consistent with the loss also observed for ordinary requests. Replayed response
+types included `01/01`, `00/00`, `52/30`, `52/31`, `53/30`, and `57/00`.
+Requests could arrive in bursts; the longest was 15 consecutive `EE/FF`
+requests replaying one `52/31` response.
 
 This establishes the server action: retain the last response and replay it for
-any observed member of this family. The low-byte distinctions and the reason
-the console requests a retry remain unknown. These packets occur during
-otherwise successful traffic and are not terminal errors. The related `EE/F9`
-packet was observed after invalid experimental session replies but has not yet
-been captured against the original endpoint.
+any observed member of this family. All five subtypes replayed several response
+functions, so the low byte does not select a response type. Its actual meaning
+and the reason the console requests a retry remain unknown. These packets occur
+during otherwise successful traffic and are not terminal errors. The related
+`EE/F9` packet was observed after invalid experimental session replies but has
+not yet been captured against the original endpoint.
 
 ### `02/02`: early session handshake
 
@@ -397,30 +402,28 @@ cloud feels-like value. Two visual comparisons confirmed feels-like, pressure,
 wind speed, and wind direction. Direction is rounded to the normal 16-point
 compass label: 100° displays as E and 160° as SSE.
 
-Offsets 21..33 are partly dynamic. Across 15 distinct hourly responses they
-were:
+Offsets 21..33 are partly dynamic. Across 144 distinct responses in the
+completed 5-day-21-hour capture they were:
 
 | Payload offsets | Interpretation | Observed values |
 |---:|---|---|
 | 21..24 | two unavailable 16-bit fields | always `ff ff ff ff` |
-| 25..26 | unknown little-endian field | `5`, later `7` |
-| 27..28 | unknown little-endian field | `7`, later `9` |
-| 29..30 | unknown little-endian field | changed hourly; `13` through `146` observed |
+| 25..26 | unknown little-endian field | `2`, `3`, `4`, `5`, `7`..`12` |
+| 27..28 | unknown little-endian field | `2`, `3`, `4`, `5`, `7`, `9`, `10`, `11`, `13`, `14` |
+| 29..30 | unknown little-endian field | 77 distinct values from `0` through `149` |
 | 31 | unavailable/unknown byte | always `ff` |
-| 32..33 | unknown little-endian field | always `100` (`64 00`) |
+| 32..33 | unknown little-endian field | `71`, `78`, `81`, or `100` |
 
-The full offset-29 sequence was `69, 69, 83, 83, 76, 33, 28, 17, 30, 43, 43,
-39, 13, 123, 146`. Offsets 25 and 27 changed together from `5, 7` to `7, 9`
-at the 15:00 CEST update. None of these fields yet has a reliable correlation
-with a displayed value.
+None of these fields yet has a reliable correlation with a displayed value.
 
 The current-response timestamp is what sets the console clock. A manually
 injected fresh current response restored both time and pressure. An old-dated
 response can be ignored silently by the console.
 
-During a 12-hour-40-minute original-server capture, the console requested
-`52/30` close to the top of every hour and requested `52/31` about five seconds
-later. The server never needed to initiate an update with `20/00`.
+During the completed 5-day-21-hour original-server capture, the console
+continued to request `52/30` close to the top of every hour and normally
+requested `52/31` about five seconds later. The server never needed to initiate
+an update with `20/00`.
 
 The static packet currently compiled into the firmware is this accepted
 2026-08-14 capture; it is not yet a complete field encoder.
@@ -454,7 +457,7 @@ five records of seven bytes each:
 ```text
 byte 0      condition/icon code
 byte 1      precipitation probability in percent
-byte 2      unknown; 0xff in this capture
+byte 2      unknown; 0xff in all five slots of 146 distinct responses
 bytes 3..4  daily high temperature, inherited Fahrenheit-offset encoding
 bytes 5..6  daily low temperature, inherited Fahrenheit-offset encoding
 ```
@@ -544,7 +547,7 @@ bytes of the older EM3371 sensor layout documented by
 |---:|---:|---|
 | 0 | 1 | protocol/version-like value (`01`) |
 | 1 | 1 | timezone-like value (`0e`) |
-| 2..7 | 6 | year, month, day, hour, minute, doubled seconds |
+| 2..7 | 6 | year, month, day, hour, minute, second |
 | 8 | 1 | hourly-weather-refresh status (`00` normally, briefly `01`) |
 | 9..17 | 9 | indoor current, maximum, and minimum temperature/humidity |
 | 18..26 | 9 | remote channel 1 current, maximum, and minimum temperature/humidity |
@@ -583,16 +586,19 @@ state rather than an uploaded setting.
 Later RF observations and the app API map payload offset 46 to the backend's
 `wirelessStatus` and to channel presence:
 
-| Present remote channel | Offset 46 |
+| Live remote-channel blocks | Observed offset 46 values |
 |---|---|
 | none | `ff` |
-| channel 1 | `fc` |
-| channel 2 | `f3` |
-| channel 3 | `cf` |
+| channel 1 only | `fe`, `fc` |
+| channel 2 only | `fb`, `f3` |
+| channel 3 only | `cf` |
+| channels 1 and 3 | `ce`, `cc` |
 
-The two bits associated with the present channel are cleared: bits 0..1 for
-channel 1, 2..3 for channel 2, and 4..5 for channel 3. The separate meaning of
-each bit remains unknown.
+The relevant bit pairs are bits 0..1 for channel 1, 2..3 for channel 2, and
+4..5 for channel 3. A live channel clears at least one bit in its pair, but the
+long capture disproves the earlier assumption that both bits must be clear.
+Combined-channel values compose as expected (`fe & cf = ce`, `fc & cf = cc`).
+The separate meaning of each bit remains unknown.
 
 One unchanged channel-1 reading and two unchanged channel-2 readings each
 remained in the upload block for approximately two hours and then reverted to
@@ -610,10 +616,11 @@ displayed pressure came from the downloaded `52/30` cloud-weather packet. The
 API's `atmos` value follows that backend pressure when local uploaded pressure
 is unavailable.
 
-Payload offset 8 was `01` in the first `53/30` upload after every hourly
-`52/30`/`52/31` download, then returned to `00` in the next upload. It therefore
-tracks the hourly weather refresh in some way; its exact semantics remain
-unknown. It is not a persistent unit or language setting.
+Payload offset 8 was `01` in 143 of 8,392 uploads in the completed capture and
+`00` in the other 8,249. The `01` value occurred in the first upload after an
+hourly `52/30`/`52/31` download, then returned to `00` in the next upload. It
+therefore tracks the hourly weather refresh in some way; its exact semantics
+remain unknown. It is not a persistent unit or language setting.
 
 The original-server-compatible response is:
 
@@ -732,6 +739,13 @@ Two missing UDP replies to `00/00` caused the console to skip the rest of that
 minute's cycle and resume normally at the next poll. Two missing replies to
 `57/00` caused a `57/00` retry about five seconds later, after which the console
 continued with `53/30`. Thus neither loss required a new session.
+
+The completed capture provided a larger loss sample: 33 of 8,422 `00/00`
+requests, 35 of 8,429 `57/00` requests, 29 of 8,392 `53/30` uploads, and one
+request each for `52/30` and `52/31` received no response. Nine retry-family
+requests were also unanswered, for 108 missing replies in total. No late or
+unsolicited cloud response appeared, and the console continued without a
+serial reconnect or binary-session restart.
 
 ## Observed sessions are not required ordering
 
