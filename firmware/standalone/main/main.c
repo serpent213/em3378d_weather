@@ -30,6 +30,7 @@
 #include "driver/uart.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
+#include "bmp388.h"
 #include "em3378d_protocol.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -38,6 +39,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "led_strip.h"
+#include "weather_bridge.h"
 
 static const char *TAG = "mcu_uart";
 
@@ -95,6 +97,8 @@ static uint8_t s_status_reply_index;
 static uint8_t s_last_response[FRAME_MAX];
 static size_t s_last_response_len;
 static SemaphoreHandle_t s_log_mu;
+static bmp388_t s_bmp388;
+static bool s_wifi_connected;
 
 static void mcu_write(const void *data, size_t len);
 
@@ -432,11 +436,16 @@ static void lierda_pins_associated(void)
     ESP_LOGI(TAG, "nLink=0 (associated)");
 }
 
-static void lierda_pins_assert_online(void)
+static void wifi_link_changed(bool connected)
 {
-    lierda_pins_module_up();
-    vTaskDelay(pdMS_TO_TICKS(2500));
-    lierda_pins_associated();
+    s_wifi_connected = connected;
+    if (connected) {
+        lierda_pins_associated();
+    } else {
+        nlink_set(false);
+        ramlog_addf(RL_PIN, "nLink=1 (disconnected)");
+        ESP_LOGI(TAG, "nLink=1 (disconnected)");
+    }
 }
 
 static void dump_hex(const char *prefix, const uint8_t *data, int len)
@@ -539,15 +548,16 @@ static void handle_at_line(char *line)
 
     if (strcmp(up, "AT+Z") == 0) {
         mcu_write_str("+ok\r\n\r\n");
-        ramlog_addf(RL_NOTE, "AT+Z fake reboot + associate");
-        ESP_LOGI(TAG, "AT+Z: fake module reboot + associate");
+        ramlog_addf(RL_NOTE, "AT+Z fake module reboot");
+        ESP_LOGI(TAG, "AT+Z: fake module reboot");
         s_status_reply_index = 0;
         s_last_response_len = 0;
         gpio_set_level(PIN_NREADY, 1);
         nlink_set(false);
         ramlog_addf(RL_PIN, "nReady=1 nLink=0 (AT+Z reset)");
         vTaskDelay(pdMS_TO_TICKS(80));
-        lierda_pins_assert_online();
+        lierda_pins_module_up();
+        nlink_set(s_wifi_connected);
         enter_data();
         return;
     }
@@ -562,12 +572,16 @@ static void handle_at_line(char *line)
         return;
     }
     if (strcmp(up, "AT+WSLK") == 0) {
-        mcu_write_str("+ok=Linked\r\n\r\n");
+        mcu_write_str(s_wifi_connected ? "+ok=Linked\r\n\r\n" :
+                                          "+ok=Disconnected\r\n\r\n");
         return;
     }
     if (strcmp(up, "AT+WSLQ") == 0 || strcmp(up, "AT+WSLQ?") == 0) {
-        /* Plausible local-module reply; this command has not been observed. */
-        mcu_write_str("+ok=100\r\n\r\n");
+        int rssi = weather_bridge_rssi();
+        int quality = rssi <= -100 ? 0 : (rssi >= -50 ? 100 : 2 * (rssi + 100));
+        char reply[24];
+        snprintf(reply, sizeof(reply), "+ok=%d\r\n\r\n", quality);
+        mcu_write_str(reply);
         return;
     }
     if (strcmp(up, "AT+WANN") == 0) {
@@ -602,28 +616,6 @@ static void handle_at_line(char *line)
     /* Set commands (AT+FOO=...) and anything else: ack so the MCU continues. */
     mcu_write_str("+ok\r\n\r\n");
 }
-
-static const em3378d_current_weather_t s_current_weather = {
-    .timestamp = {0x1a, 0x08, 0x0e, 0x00, 0x1b, 0x27},
-    .temperature_raw = 0x0636,
-    .humidity_pct = 0x2e,
-    .dew_point_raw = 0x0564,
-    .feels_like_raw = 0x0604,
-    .pressure_decihpa = 0x27ec,
-    .wind_speed_decikmh = 0x008c,
-    .wind_direction_decidegrees = 0x04a6,
-};
-
-static const em3378d_forecast_t s_forecast = {
-    .timestamp = {0x1a, 0x08, 0x0e, 0x00, 0x1b, 0x28},
-    .days = {
-        {0x00, 0x00, 0x0744, 0x05d2},
-        {0x06, 0x00, 0x0726, 0x0604},
-        {0x08, 0x00, 0x0686, 0x05d2},
-        {0x0a, 0x1e, 0x0618, 0x05aa},
-        {0x0a, 0x00, 0x064a, 0x0582},
-    },
-};
 
 static void send_emax_response(const uint8_t *response, size_t len)
 {
@@ -670,28 +662,44 @@ static void maybe_echo_emax_frame(const uint8_t *frame, int len)
         break;
 
     case EM3378D_REQUEST_CURRENT_WEATHER:
-        ramlog_addf(RL_NOTE, "cloud current-weather page");
-        response_len = em3378d_encode_current_weather(frame, (size_t)len,
-                                                       &s_current_weather,
-                                                       response, sizeof(response));
+    case EM3378D_REQUEST_FORECAST: {
+        em3378d_current_weather_t current;
+        em3378d_forecast_t forecast;
+        if (!weather_bridge_get_weather(&current, &forecast)) {
+            ramlog_addf(RL_NOTE, "weather request ignored: no current MQTT data");
+            return;
+        }
+        if (kind == EM3378D_REQUEST_CURRENT_WEATHER) {
+            ramlog_addf(RL_NOTE, "MQTT current-weather page");
+            response_len = em3378d_encode_current_weather(frame, (size_t)len,
+                                                           &current, response,
+                                                           sizeof(response));
+        } else {
+            ramlog_addf(RL_NOTE, "MQTT five-day page");
+            response_len = em3378d_encode_forecast(frame, (size_t)len, &forecast,
+                                                    response, sizeof(response));
+        }
         break;
-
-    case EM3378D_REQUEST_FORECAST:
-        ramlog_addf(RL_NOTE, "cloud five-day page");
-        response_len = em3378d_encode_forecast(frame, (size_t)len, &s_forecast,
-                                                response, sizeof(response));
-        break;
+    }
 
     case EM3378D_REQUEST_SENSOR_UPLOAD: {
         em3378d_sensor_upload_t upload;
         if (em3378d_decode_sensor_upload(frame, (size_t)len, &upload)) {
             ramlog_addf(RL_NOTE, "sensor upload power=%02x wireless=%02x",
                         upload.power_status, upload.wireless_status);
+            response_len = em3378d_encode_sensor_ok(frame, (size_t)len,
+                                                     response, sizeof(response));
+            if (response_len) {
+                send_emax_response(response, response_len);
+            }
+            double bmp_temperature;
+            double bmp_pressure;
+            bool bmp_valid = bmp388_read(&s_bmp388, &bmp_temperature, &bmp_pressure);
+            weather_bridge_publish_sensors(&upload, bmp_valid,
+                                           bmp_temperature, bmp_pressure);
         }
-        response_len = em3378d_encode_sensor_ok(frame, (size_t)len,
-                                                 response, sizeof(response));
         led_set(0, 16, 8);
-        break;
+        return;
     }
 
     case EM3378D_REQUEST_STATUS: {
@@ -948,11 +956,12 @@ void app_main(void)
     led_init();
     led_set(16, 16, 16);
     lierda_pins_init();
+    lierda_pins_module_up();
+
+    bmp388_init(&s_bmp388);
+    weather_bridge_start(s_bmp388.present, wifi_link_changed);
 
     xTaskCreate(usb_dump_task, "usb_dump", 8192, NULL, 4, NULL);
-
-    vTaskDelay(pdMS_TO_TICKS(200));
-    lierda_pins_assert_online();
 
     xTaskCreate(uart_logger_task, "mcu_uart", 6144, NULL, 10, NULL);
 }

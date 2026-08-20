@@ -1,0 +1,586 @@
+#include "weather_bridge.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "cJSON.h"
+#include "driver/gpio.h"
+#include "esp_event.h"
+#include "esp_log.h"
+#include "esp_mac.h"
+#include "esp_netif.h"
+#include "esp_netif_sntp.h"
+#include "esp_system.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "mqtt_client.h"
+#include "network_provisioning/manager.h"
+#include "network_provisioning/scheme_ble.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+
+#define MQTT_HOST_DEFAULT "ha.fritz.box"
+#define MQTT_PORT_DEFAULT 1883
+#define MQTT_FORECAST_TOPIC "em3378d/forecast"
+#define MQTT_STATE_TOPIC "em3378d/state"
+#define MQTT_STATUS_TOPIC "em3378d/status"
+#define PROVISIONING_POP "em3378d"
+#define RESET_BUTTON GPIO_NUM_9
+
+typedef struct {
+    char host[64];
+    uint16_t port;
+    char username[33];
+    char password[65];
+} mqtt_settings_t;
+
+static const char *TAG = "weather_bridge";
+static mqtt_settings_t s_settings;
+static SemaphoreHandle_t s_weather_mutex;
+static em3378d_current_weather_t s_current;
+static em3378d_forecast_t s_forecast;
+static bool s_weather_valid;
+static bool s_provisioning;
+static bool s_barometer_present;
+static bool s_mqtt_connected;
+static esp_mqtt_client_handle_t s_mqtt;
+static weather_bridge_link_callback_t s_link_callback;
+
+static bool json_number(const cJSON *object, const char *name, double *value)
+{
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, name);
+    if (!cJSON_IsNumber(item)) {
+        return false;
+    }
+    *value = item->valuedouble;
+    return true;
+}
+
+static uint8_t clamp_percent(double value)
+{
+    if (value < 0.0) {
+        return 0;
+    }
+    if (value > 100.0) {
+        return 100;
+    }
+    return (uint8_t)(value + 0.5);
+}
+
+static uint16_t clamp_u16(double value)
+{
+    if (value < 0.0) {
+        return 0;
+    }
+    if (value > 65535.0) {
+        return 65535;
+    }
+    return (uint16_t)(value + 0.5);
+}
+
+static uint16_t temperature_raw(double celsius)
+{
+    int32_t millicelsius = (int32_t)(celsius * 1000.0 +
+                                     (celsius >= 0.0 ? 0.5 : -0.5));
+    return em3378d_temperature_millicelsius_to_raw(millicelsius);
+}
+
+static uint8_t condition_code(const char *condition)
+{
+    if (!condition) {
+        return 0x0a;
+    }
+    if (strcmp(condition, "sunny") == 0 || strcmp(condition, "clear-night") == 0) {
+        return 0x00;
+    }
+    if (strcmp(condition, "partlycloudy") == 0) {
+        return 0x08;
+    }
+    if (strcmp(condition, "rainy") == 0 || strcmp(condition, "pouring") == 0 ||
+        strcmp(condition, "lightning-rainy") == 0 || strcmp(condition, "snowy-rainy") == 0) {
+        return 0x0b;
+    }
+    return 0x0a;
+}
+
+static bool parse_forecast(const char *data, size_t len)
+{
+    cJSON *root = cJSON_ParseWithLength(data, len);
+    if (!root) {
+        return false;
+    }
+
+    em3378d_current_weather_t current = {0};
+    em3378d_forecast_t forecast = {0};
+    double temperature;
+    double humidity;
+    double dew_point;
+    double feels_like;
+    double pressure;
+    double wind_speed;
+    double wind_direction;
+    const cJSON *days = cJSON_GetObjectItemCaseSensitive(root, "forecast");
+
+    bool valid = json_number(root, "temperature_c", &temperature) &&
+                 json_number(root, "humidity_pct", &humidity) &&
+                 json_number(root, "dew_point_c", &dew_point) &&
+                 json_number(root, "feels_like_c", &feels_like) &&
+                 json_number(root, "pressure_hpa", &pressure) &&
+                 json_number(root, "wind_speed_kmh", &wind_speed) &&
+                 json_number(root, "wind_direction_deg", &wind_direction) &&
+                 cJSON_IsArray(days) &&
+                 cJSON_GetArraySize(days) >= EM3378D_FORECAST_DAYS;
+
+    current.temperature_raw = temperature_raw(temperature);
+    current.humidity_pct = clamp_percent(humidity);
+    current.dew_point_raw = temperature_raw(dew_point);
+    current.feels_like_raw = temperature_raw(feels_like);
+    current.pressure_decihpa = clamp_u16(pressure * 10.0);
+    current.wind_speed_decikmh = clamp_u16(wind_speed * 10.0);
+    current.wind_direction_decidegrees = clamp_u16(wind_direction * 10.0);
+
+    for (size_t i = 0; valid && i < EM3378D_FORECAST_DAYS; i++) {
+        const cJSON *day = cJSON_GetArrayItem(days, (int)i);
+        const cJSON *condition = cJSON_GetObjectItemCaseSensitive(day, "condition");
+        double precipitation;
+        double high;
+        double low;
+        valid = cJSON_IsObject(day) && cJSON_IsString(condition) &&
+                json_number(day, "precipitation_probability", &precipitation) &&
+                json_number(day, "temperature_c", &high) &&
+                json_number(day, "low_temperature_c", &low);
+        if (valid) {
+            forecast.days[i].condition_code = condition_code(condition->valuestring);
+            forecast.days[i].precipitation_probability_pct = clamp_percent(precipitation);
+            forecast.days[i].high_temperature_raw = temperature_raw(high);
+            forecast.days[i].low_temperature_raw = temperature_raw(low);
+        }
+    }
+
+    if (valid) {
+        xSemaphoreTake(s_weather_mutex, portMAX_DELAY);
+        s_current = current;
+        s_forecast = forecast;
+        s_weather_valid = true;
+        xSemaphoreGive(s_weather_mutex);
+    }
+    cJSON_Delete(root);
+    return valid;
+}
+
+static void load_settings(void)
+{
+    snprintf(s_settings.host, sizeof(s_settings.host), "%s", MQTT_HOST_DEFAULT);
+    s_settings.port = MQTT_PORT_DEFAULT;
+    s_settings.username[0] = '\0';
+    s_settings.password[0] = '\0';
+
+    nvs_handle_t nvs;
+    if (nvs_open("weather", NVS_READONLY, &nvs) != ESP_OK) {
+        return;
+    }
+    size_t length = sizeof(s_settings.host);
+    nvs_get_str(nvs, "mqtt_host", s_settings.host, &length);
+    uint16_t port;
+    if (nvs_get_u16(nvs, "mqtt_port", &port) == ESP_OK && port != 0) {
+        s_settings.port = port;
+    }
+    length = sizeof(s_settings.username);
+    nvs_get_str(nvs, "mqtt_user", s_settings.username, &length);
+    length = sizeof(s_settings.password);
+    nvs_get_str(nvs, "mqtt_pass", s_settings.password, &length);
+    nvs_close(nvs);
+}
+
+static esp_err_t save_settings(const mqtt_settings_t *settings)
+{
+    nvs_handle_t nvs = 0;
+    esp_err_t err = nvs_open("weather", NVS_READWRITE, &nvs);
+    if (err == ESP_OK) err = nvs_set_str(nvs, "mqtt_host", settings->host);
+    if (err == ESP_OK) err = nvs_set_u16(nvs, "mqtt_port", settings->port);
+    if (err == ESP_OK) err = nvs_set_str(nvs, "mqtt_user", settings->username);
+    if (err == ESP_OK) err = nvs_set_str(nvs, "mqtt_pass", settings->password);
+    if (err == ESP_OK) err = nvs_commit(nvs);
+    if (nvs) nvs_close(nvs);
+    return err;
+}
+
+static bool copy_json_string(const cJSON *root, const char *name,
+                             char *destination, size_t size)
+{
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, name);
+    if (!item) {
+        return true;
+    }
+    if (!cJSON_IsString(item) || strlen(item->valuestring) >= size) {
+        return false;
+    }
+    snprintf(destination, size, "%s", item->valuestring);
+    return true;
+}
+
+static esp_err_t mqtt_provisioning_handler(uint32_t session_id, const uint8_t *input,
+                                           ssize_t input_len, uint8_t **output,
+                                           ssize_t *output_len, void *context)
+{
+    (void)session_id;
+    (void)context;
+    cJSON *root = cJSON_ParseWithLength((const char *)input, (size_t)input_len);
+    mqtt_settings_t candidate = s_settings;
+    bool valid = root && copy_json_string(root, "host", candidate.host, sizeof(candidate.host)) &&
+                 copy_json_string(root, "username", candidate.username, sizeof(candidate.username)) &&
+                 copy_json_string(root, "password", candidate.password, sizeof(candidate.password));
+    const cJSON *port = root ? cJSON_GetObjectItemCaseSensitive(root, "port") : NULL;
+    if (port && (!cJSON_IsNumber(port) || port->valuedouble < 1 || port->valuedouble > 65535)) {
+        valid = false;
+    } else if (port) {
+        candidate.port = (uint16_t)port->valueint;
+    }
+    if (candidate.host[0] == '\0') {
+        valid = false;
+    }
+
+    esp_err_t err = valid ? save_settings(&candidate) : ESP_ERR_INVALID_ARG;
+    if (err == ESP_OK) {
+        s_settings = candidate;
+    }
+    cJSON_Delete(root);
+
+    const char *reply = err == ESP_OK ? "{\"status\":\"ok\"}" :
+                                        "{\"status\":\"invalid\"}";
+    *output = (uint8_t *)strdup(reply);
+    if (!*output) {
+        return ESP_ERR_NO_MEM;
+    }
+    *output_len = (ssize_t)strlen(reply);
+    return ESP_OK;
+}
+
+static void publish_discovery_sensor(const char *id, const char *name, const char *key,
+                                     const char *unit, const char *device_class)
+{
+    char topic[128];
+    snprintf(topic, sizeof(topic), "homeassistant/sensor/em3378d/%s/config", id);
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "name", name);
+    cJSON_AddStringToObject(root, "unique_id", id);
+    cJSON_AddStringToObject(root, "state_topic", MQTT_STATE_TOPIC);
+    cJSON_AddStringToObject(root, "availability_topic", MQTT_STATUS_TOPIC);
+    char value_template[96];
+    snprintf(value_template, sizeof(value_template), "{{ value_json.%s }}", key);
+    cJSON_AddStringToObject(root, "value_template", value_template);
+    cJSON_AddStringToObject(root, "state_class", "measurement");
+    if (unit) cJSON_AddStringToObject(root, "unit_of_measurement", unit);
+    if (device_class) cJSON_AddStringToObject(root, "device_class", device_class);
+    cJSON *device = cJSON_AddObjectToObject(root, "device");
+    cJSON *identifiers = cJSON_AddArrayToObject(device, "identifiers");
+    cJSON_AddItemToArray(identifiers, cJSON_CreateString("em3378d_weather_station"));
+    cJSON_AddStringToObject(device, "name", "Emax weather station");
+    cJSON_AddStringToObject(device, "manufacturer", "Emax");
+    cJSON_AddStringToObject(device, "model", "EM3378D");
+    char *payload = cJSON_PrintUnformatted(root);
+    if (payload) {
+        esp_mqtt_client_publish(s_mqtt, topic, payload, 0, 1, 1);
+        free(payload);
+    }
+    cJSON_Delete(root);
+}
+
+static void publish_discovery(void)
+{
+    publish_discovery_sensor("em3378d_indoor_temperature", "Indoor temperature",
+                             "indoor_temperature_c", "°C", "temperature");
+    publish_discovery_sensor("em3378d_indoor_humidity", "Indoor humidity",
+                             "indoor_humidity_pct", "%", "humidity");
+    for (unsigned i = 1; i <= 3; i++) {
+        char id[48];
+        char name[48];
+        char key[48];
+        snprintf(id, sizeof(id), "em3378d_channel_%u_temperature", i);
+        snprintf(name, sizeof(name), "Channel %u temperature", i);
+        snprintf(key, sizeof(key), "channel_%u_temperature_c", i);
+        publish_discovery_sensor(id, name, key, "°C", "temperature");
+        snprintf(id, sizeof(id), "em3378d_channel_%u_humidity", i);
+        snprintf(name, sizeof(name), "Channel %u humidity", i);
+        snprintf(key, sizeof(key), "channel_%u_humidity_pct", i);
+        publish_discovery_sensor(id, name, key, "%", "humidity");
+    }
+    publish_discovery_sensor("em3378d_wifi_rssi", "Wi-Fi signal strength",
+                             "wifi_rssi_dbm", "dBm", "signal_strength");
+    if (s_barometer_present) {
+        publish_discovery_sensor("em3378d_bmp388_temperature", "BMP388 temperature",
+                                 "bmp388_temperature_c", "°C", "temperature");
+        publish_discovery_sensor("em3378d_bmp388_pressure", "BMP388 pressure",
+                                 "bmp388_pressure_hpa", "hPa", "atmospheric_pressure");
+    }
+}
+
+static void mqtt_event_handler(void *argument, esp_event_base_t base,
+                               int32_t event_id, void *event_data)
+{
+    (void)argument;
+    (void)base;
+    esp_mqtt_event_handle_t event = event_data;
+    if (event_id == MQTT_EVENT_CONNECTED) {
+        s_mqtt_connected = true;
+        esp_mqtt_client_publish(s_mqtt, MQTT_STATUS_TOPIC, "online", 0, 1, 1);
+        esp_mqtt_client_subscribe(s_mqtt, MQTT_FORECAST_TOPIC, 1);
+        publish_discovery();
+        ESP_LOGI(TAG, "MQTT connected");
+    } else if (event_id == MQTT_EVENT_DISCONNECTED) {
+        s_mqtt_connected = false;
+        ESP_LOGW(TAG, "MQTT disconnected");
+    } else if (event_id == MQTT_EVENT_DATA &&
+               event->topic_len == (int)strlen(MQTT_FORECAST_TOPIC) &&
+               memcmp(event->topic, MQTT_FORECAST_TOPIC, event->topic_len) == 0) {
+        if (event->current_data_offset != 0 || event->data_len != event->total_data_len) {
+            ESP_LOGW(TAG, "forecast payload exceeds MQTT buffer");
+        } else if (parse_forecast(event->data, (size_t)event->data_len)) {
+            ESP_LOGI(TAG, "forecast updated");
+        } else {
+            ESP_LOGW(TAG, "invalid forecast payload ignored");
+        }
+    }
+}
+
+static void mqtt_start(void)
+{
+    if (s_mqtt) {
+        return;
+    }
+    const esp_mqtt_client_config_t config = {
+        .broker.address = {
+            .hostname = s_settings.host,
+            .transport = MQTT_TRANSPORT_OVER_TCP,
+            .port = s_settings.port,
+        },
+        .credentials = {
+            .username = s_settings.username[0] ? s_settings.username : NULL,
+            .authentication.password = s_settings.password[0] ? s_settings.password : NULL,
+        },
+        .session.last_will = {
+            .topic = MQTT_STATUS_TOPIC,
+            .msg = "offline",
+            .qos = 1,
+            .retain = 1,
+        },
+        .buffer.size = 4096,
+    };
+    s_mqtt = esp_mqtt_client_init(&config);
+    if (!s_mqtt) {
+        ESP_LOGE(TAG, "MQTT initialization failed");
+        return;
+    }
+    esp_mqtt_client_register_event(s_mqtt, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
+    esp_mqtt_client_start(s_mqtt);
+}
+
+static void network_event_handler(void *argument, esp_event_base_t base,
+                                  int32_t event_id, void *event_data)
+{
+    (void)argument;
+    if (base == NETWORK_PROV_EVENT) {
+        if (event_id == NETWORK_PROV_START) {
+            ESP_LOGI(TAG, "BLE provisioning started");
+        } else if (event_id == NETWORK_PROV_WIFI_CRED_FAIL) {
+            ESP_LOGW(TAG, "provisioned Wi-Fi credentials failed");
+        } else if (event_id == NETWORK_PROV_END) {
+            s_provisioning = false;
+            network_prov_mgr_deinit();
+        }
+    } else if (base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START && !s_provisioning) {
+        esp_wifi_connect();
+    } else if (base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        if (!s_provisioning) {
+            esp_wifi_connect();
+        }
+        if (s_link_callback) s_link_callback(false);
+    } else if (base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+        if (s_link_callback) s_link_callback(true);
+        mqtt_start();
+    }
+}
+
+static void factory_reset_task(void *argument)
+{
+    (void)argument;
+    unsigned held = 0;
+    while (true) {
+        held = gpio_get_level(RESET_BUTTON) == 0 ? held + 1 : 0;
+        if (held >= 50) {
+            ESP_LOGW(TAG, "BOOT held for 5 seconds; clearing provisioning");
+            esp_wifi_restore();
+            nvs_handle_t nvs;
+            if (nvs_open("weather", NVS_READWRITE, &nvs) == ESP_OK) {
+                nvs_erase_all(nvs);
+                nvs_commit(nvs);
+                nvs_close(nvs);
+            }
+            vTaskDelay(pdMS_TO_TICKS(200));
+            esp_restart();
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
+void weather_bridge_start(bool barometer_present,
+                          weather_bridge_link_callback_t link_callback)
+{
+    esp_err_t nvs_result = nvs_flash_init();
+    if (nvs_result == ESP_ERR_NVS_NO_FREE_PAGES ||
+        nvs_result == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ESP_ERROR_CHECK(nvs_flash_init());
+    } else {
+        ESP_ERROR_CHECK(nvs_result);
+    }
+    s_barometer_present = barometer_present;
+    s_link_callback = link_callback;
+    s_weather_mutex = xSemaphoreCreateMutex();
+    load_settings();
+
+    gpio_config_t button = {
+        .pin_bit_mask = 1ULL << RESET_BUTTON,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+    };
+    gpio_config(&button);
+    xTaskCreate(factory_reset_task, "factory_reset", 3072, NULL, 3, NULL);
+
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    ESP_ERROR_CHECK(esp_event_handler_register(NETWORK_PROV_EVENT, ESP_EVENT_ANY_ID,
+                                               network_event_handler, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
+                                               network_event_handler, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
+                                               network_event_handler, NULL));
+    esp_netif_create_default_wifi_sta();
+    wifi_init_config_t wifi_config = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&wifi_config));
+
+    esp_sntp_config_t sntp_config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    ESP_ERROR_CHECK(esp_netif_sntp_init(&sntp_config));
+    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+    tzset();
+
+    network_prov_mgr_config_t provisioning_config = {
+        .scheme = network_prov_scheme_ble,
+        .scheme_event_handler = NETWORK_PROV_SCHEME_BLE_EVENT_HANDLER_FREE_BTDM,
+    };
+    ESP_ERROR_CHECK(network_prov_mgr_init(provisioning_config));
+    bool provisioned = false;
+    ESP_ERROR_CHECK(network_prov_mgr_is_wifi_provisioned(&provisioned));
+    if (provisioned) {
+        ESP_LOGI(TAG, "Wi-Fi provisioned; connecting to %s:%u",
+                 s_settings.host, s_settings.port);
+        ESP_ERROR_CHECK(network_prov_mgr_deinit());
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+        ESP_ERROR_CHECK(esp_wifi_start());
+        return;
+    }
+
+    uint8_t mac[6];
+    char service_name[20];
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    snprintf(service_name, sizeof(service_name), "EM3378D_%02X%02X%02X",
+             mac[3], mac[4], mac[5]);
+    s_provisioning = true;
+    ESP_ERROR_CHECK(network_prov_mgr_endpoint_create("mqtt-config"));
+    ESP_ERROR_CHECK(network_prov_mgr_start_provisioning(NETWORK_PROV_SECURITY_1,
+                                                       PROVISIONING_POP,
+                                                       service_name, NULL));
+    ESP_ERROR_CHECK(network_prov_mgr_endpoint_register("mqtt-config",
+                                                       mqtt_provisioning_handler, NULL));
+    ESP_LOGI(TAG, "provision with BLE service %s, PoP %s", service_name, PROVISIONING_POP);
+}
+
+bool weather_bridge_get_weather(em3378d_current_weather_t *current,
+                                em3378d_forecast_t *forecast)
+{
+    if (!current || !forecast || !s_weather_mutex) {
+        return false;
+    }
+    xSemaphoreTake(s_weather_mutex, portMAX_DELAY);
+    bool valid = s_weather_valid;
+    if (valid) {
+        *current = s_current;
+        *forecast = s_forecast;
+    }
+    xSemaphoreGive(s_weather_mutex);
+    if (!valid) {
+        return false;
+    }
+
+    time_t now;
+    struct tm local;
+    time(&now);
+    localtime_r(&now, &local);
+    if (local.tm_year < 100) {
+        return false;
+    }
+    em3378d_timestamp_t timestamp = {
+        .year_since_2000 = (uint8_t)(local.tm_year - 100),
+        .month = (uint8_t)(local.tm_mon + 1),
+        .day = (uint8_t)local.tm_mday,
+        .hour = (uint8_t)local.tm_hour,
+        .minute = (uint8_t)local.tm_min,
+        .second = (uint8_t)local.tm_sec,
+    };
+    current->timestamp = timestamp;
+    forecast->timestamp = timestamp;
+    return true;
+}
+
+void weather_bridge_publish_sensors(const em3378d_sensor_upload_t *upload,
+                                    bool barometer_valid,
+                                    double barometer_temperature_c,
+                                    double barometer_pressure_hpa)
+{
+    if (!upload || !s_mqtt_connected) {
+        return;
+    }
+    cJSON *root = cJSON_CreateObject();
+    for (size_t source = 0; source < EM3378D_SENSOR_SOURCES; source++) {
+        const em3378d_sensor_reading_t *reading = &upload->sources[source].readings[0];
+        if (!reading->available) {
+            continue;
+        }
+        char temperature_key[48];
+        char humidity_key[48];
+        if (source == 0) {
+            snprintf(temperature_key, sizeof(temperature_key), "indoor_temperature_c");
+            snprintf(humidity_key, sizeof(humidity_key), "indoor_humidity_pct");
+        } else {
+            snprintf(temperature_key, sizeof(temperature_key),
+                     "channel_%u_temperature_c", (unsigned)source);
+            snprintf(humidity_key, sizeof(humidity_key),
+                     "channel_%u_humidity_pct", (unsigned)source);
+        }
+        cJSON_AddNumberToObject(root, temperature_key,
+                                em3378d_temperature_raw_to_millicelsius(
+                                    reading->temperature_raw) / 1000.0);
+        cJSON_AddNumberToObject(root, humidity_key, reading->humidity_pct);
+    }
+    cJSON_AddNumberToObject(root, "wifi_rssi_dbm", weather_bridge_rssi());
+    if (barometer_valid) {
+        cJSON_AddNumberToObject(root, "bmp388_temperature_c", barometer_temperature_c);
+        cJSON_AddNumberToObject(root, "bmp388_pressure_hpa", barometer_pressure_hpa);
+    }
+    char *payload = cJSON_PrintUnformatted(root);
+    if (payload) {
+        esp_mqtt_client_publish(s_mqtt, MQTT_STATE_TOPIC, payload, 0, 1, 0);
+        free(payload);
+    }
+    cJSON_Delete(root);
+}
+
+int weather_bridge_rssi(void)
+{
+    wifi_ap_record_t access_point;
+    return esp_wifi_sta_get_ap_info(&access_point) == ESP_OK ? access_point.rssi : -127;
+}
