@@ -490,11 +490,11 @@ void weather_bridge_start(bool barometer_present,
     snprintf(service_name, sizeof(service_name), "EM3378D_%02X%02X%02X",
              mac[3], mac[4], mac[5]);
     s_provisioning = true;
-    ESP_ERROR_CHECK(network_prov_mgr_endpoint_create("mqtt-config"));
+    ESP_ERROR_CHECK(network_prov_mgr_endpoint_create("custom-data"));
     ESP_ERROR_CHECK(network_prov_mgr_start_provisioning(NETWORK_PROV_SECURITY_1,
                                                        PROVISIONING_POP,
                                                        service_name, NULL));
-    ESP_ERROR_CHECK(network_prov_mgr_endpoint_register("mqtt-config",
+    ESP_ERROR_CHECK(network_prov_mgr_endpoint_register("custom-data",
                                                        mqtt_provisioning_handler, NULL));
     ESP_LOGI(TAG, "provision with BLE service %s, PoP %s", service_name, PROVISIONING_POP);
 }

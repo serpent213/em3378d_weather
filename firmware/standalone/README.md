@@ -12,7 +12,7 @@ On a device without stored Wi-Fi credentials, BLE advertises as
 of possession `em3378d`. The normal app flow only needs the Wi-Fi SSID and
 password; MQTT defaults to `ha.fritz.box:1883` without authentication.
 
-The optional `mqtt-config` provisioning endpoint accepts:
+The optional `custom-data` provisioning endpoint accepts:
 
 ```json
 {"host":"ha.fritz.box","port":1883,"username":"","password":""}
