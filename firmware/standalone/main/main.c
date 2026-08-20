@@ -30,6 +30,7 @@
 #include "driver/uart.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
+#include "em3378d_protocol.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_timer.h"
@@ -50,7 +51,7 @@ static const char *TAG = "mcu_uart";
 #define MCU_BAUD            9600
 #define UART_BUF            2048
 #define AT_LINE_MAX         256
-#define FRAME_MAX           256
+#define FRAME_MAX           EM3378D_FRAME_MAX
 #define PING_ECHO_MAX       32
 #define IDLE_FLUSH_MS       50
 #define USB_LINE_MAX        (FRAME_MAX * 3)
@@ -91,6 +92,8 @@ static uint32_t s_log_last_ms;
 static uint32_t s_log_dump_ms;
 static uint32_t s_log_dump_total;
 static uint8_t s_status_reply_index;
+static uint8_t s_last_response[FRAME_MAX];
+static size_t s_last_response_len;
 static SemaphoreHandle_t s_log_mu;
 
 static void mcu_write(const void *data, size_t len);
@@ -539,6 +542,7 @@ static void handle_at_line(char *line)
         ramlog_addf(RL_NOTE, "AT+Z fake reboot + associate");
         ESP_LOGI(TAG, "AT+Z: fake module reboot + associate");
         s_status_reply_index = 0;
+        s_last_response_len = 0;
         gpio_set_level(PIN_NREADY, 1);
         nlink_set(false);
         ramlog_addf(RL_PIN, "nReady=1 nLink=0 (AT+Z reset)");
@@ -599,195 +603,131 @@ static void handle_at_line(char *line)
     mcu_write_str("+ok\r\n\r\n");
 }
 
-static void send_cloud_packet(const uint8_t *req, int len,
-                              const uint8_t *body, size_t body_len)
-{
-    uint8_t out[FRAME_MAX];
+static const em3378d_current_weather_t s_current_weather = {
+    .timestamp = {0x1a, 0x08, 0x0e, 0x00, 0x1b, 0x27},
+    .temperature_raw = 0x0636,
+    .humidity_pct = 0x2e,
+    .dew_point_raw = 0x0564,
+    .feels_like_raw = 0x0604,
+    .pressure_decihpa = 0x27ec,
+    .wind_speed_decikmh = 0x008c,
+    .wind_direction_decidegrees = 0x04a6,
+};
 
-    if (len < 10 || 10 + body_len > sizeof(out)) {
+static const em3378d_forecast_t s_forecast = {
+    .timestamp = {0x1a, 0x08, 0x0e, 0x00, 0x1b, 0x28},
+    .days = {
+        {0x00, 0x00, 0x0744, 0x05d2},
+        {0x06, 0x00, 0x0726, 0x0604},
+        {0x08, 0x00, 0x0686, 0x05d2},
+        {0x0a, 0x1e, 0x0618, 0x05aa},
+        {0x0a, 0x00, 0x064a, 0x0582},
+    },
+};
+
+static void send_emax_response(const uint8_t *response, size_t len)
+{
+    if (!response || len == 0 || len > sizeof(s_last_response)) {
         return;
     }
-    memcpy(out, req, 10);
-    memcpy(out + 10, body, body_len);
-    mcu_write(out, 10 + body_len);
-}
-
-/* Exact replies observed from CONNECT.EMAXLIFE.NET:10000. */
-static void send_cloud_ack_20(const uint8_t *req, int len)
-{
-    static const uint8_t ack_tail[10] = {
-        0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x05, 0x04, 0xcc, '>',
-    };
-
-    ramlog_addf(RL_NOTE, "cloud ack");
-    send_cloud_packet(req, len, ack_tail, sizeof(ack_tail));
-}
-
-static void send_status_reply(const uint8_t *req, int len)
-{
-    static const uint8_t bodies[][10] = {
-        { 0x21, 0x01, 0x00, 0x01, 0x00, 0x00, 0x24, 0x04, 0xcc, '>' },
-        { 0x22, 0x01, 0x00, 0x01, 0x00, 0x00, 0x25, 0x04, 0xcc, '>' },
-        { 0x23, 0x00, 0x00, 0x01, 0x00, 0x00, 0x25, 0x04, 0xcc, '>' },
-        { 0x24, 0x00, 0x00, 0x01, 0x00, 0x00, 0x26, 0x04, 0xcc, '>' },
-        { 0x25, 0x00, 0x00, 0x01, 0x00, 0x00, 0x27, 0x04, 0xcc, '>' },
-    };
-    static const uint8_t steady[10] = {
-        0x57, 0x00, 0x00, 0x00, 0x00, 0x00, 0x58, 0x04, 0xcc, '>',
-    };
-
-    const uint8_t *body;
-    if (s_status_reply_index < sizeof(bodies) / sizeof(bodies[0])) {
-        body = bodies[s_status_reply_index++];
-    } else {
-        body = steady;
-    }
-    ramlog_addf(RL_NOTE, "57 00 -> %02x %02x", body[0], body[1]);
-    send_cloud_packet(req, len, body, sizeof(bodies[0]));
-}
-
-static void send_poll_reply(const uint8_t *req, int len)
-{
-    static const uint8_t body[10] = {
-        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x02, 0x04, 0xcc, '>',
-    };
-
-    ramlog_addf(RL_NOTE, "cloud poll reply");
-    send_cloud_packet(req, len, body, sizeof(body));
-}
-
-static void send_current_weather(const uint8_t *req, int len)
-{
-    static const uint8_t body[] = {
-        0x52, 0x30, 0x00, 0x00, 0x22, 0x00,
-        0x81, 0x0e, 0x1a, 0x08, 0x0e, 0x00, 0x1b, 0x27,
-        0x36, 0x06, 0x2e, 0x64, 0x05, 0x04, 0x06, 0xec,
-        0x27, 0x8c, 0x00, 0xa6, 0x04, 0xff, 0xff, 0xff,
-        0xff, 0x05, 0x00, 0x07, 0x00, 0x46, 0x00, 0xff,
-        0x64, 0x00, 0x7d, 0x0e, 0xcc, '>',
-    };
-
-    ramlog_addf(RL_NOTE, "cloud current-weather page");
-    send_cloud_packet(req, len, body, sizeof(body));
-}
-
-static void send_five_day_forecast(const uint8_t *req, int len)
-{
-    static const uint8_t body[] = {
-        0x52, 0x31, 0x00, 0x00, 0x2b, 0x00,
-        0x81, 0x0e, 0x1a, 0x08, 0x0e, 0x00, 0x1b, 0x28,
-        0x00, 0x00, 0xff, 0x44, 0x07, 0xd2, 0x05,
-        0x06, 0x00, 0xff, 0x26, 0x07, 0x04, 0x06,
-        0x08, 0x00, 0xff, 0x86, 0x06, 0xd2, 0x05,
-        0x0a, 0x1e, 0xff, 0x18, 0x06, 0xaa, 0x05,
-        0x0a, 0x00, 0xff, 0x4a, 0x06, 0x82, 0x05,
-        0x4c, 0x0f, 0xcc, '>',
-    };
-
-    ramlog_addf(RL_NOTE, "cloud five-day page");
-    send_cloud_packet(req, len, body, sizeof(body));
-}
-
-static void send_sensor_ok(const uint8_t *req, int len)
-{
-    static const uint8_t body[] = {
-        0x53, 0x30, 0x00, 0x00, 0x02, 0x00,
-        'O', 'K', 0x20, 0x05, 0xcc, '>',
-    };
-
-    ramlog_addf(RL_NOTE, "cloud sensor OK");
-    send_cloud_packet(req, len, body, sizeof(body));
+    memcpy(s_last_response, response, len);
+    s_last_response_len = len;
+    mcu_write(response, len);
 }
 
 static void maybe_echo_emax_frame(const uint8_t *frame, int len)
 {
+    uint8_t response[FRAME_MAX];
+    size_t response_len = 0;
+    em3378d_request_kind_t kind;
+
     dump_hex("frame", frame, len);
-    if (len < 20 || frame[0] != 0xaa || frame[1] != '<' ||
-        frame[2] != 'W' || frame[len - 2] != 0xcc || frame[len - 1] != '>') {
-        ramlog_addf(RL_NOTE, "frame %d B invalid envelope", len);
-        return;
-    }
-
-    int declared_len = 20 + frame[14] + ((int)frame[15] << 8);
-    if (declared_len != len) {
-        ramlog_addf(RL_NOTE, "frame %d B declared %d B", len, declared_len);
-        return;
-    }
-
-    uint8_t checksum = 1;
-    for (int i = 10; i < len - 4; i++) {
-        checksum = (uint8_t)(checksum + frame[i]);
-    }
-    if (checksum != frame[len - 4]) {
-        ramlog_addf(RL_NOTE, "frame checksum got=%02x want=%02x",
-                    frame[len - 4], checksum);
-        return;
-    }
-
-    /* Type A ping: aa < W 01 MAC 01 01 01 00 00 00 csum extra cc > */
-    if (len == 20 && frame[0] == 0xaa && frame[1] == '<' && frame[10] == 0x01) {
-        ESP_LOGI(TAG, "ping -> cloud ack");
-        send_cloud_ack_20(frame, len);
+    kind = em3378d_classify_request(frame, (size_t)len);
+    switch (kind) {
+    case EM3378D_REQUEST_PING:
+        ramlog_addf(RL_NOTE, "cloud ping reply");
+        response_len = em3378d_encode_ping_reply(frame, (size_t)len,
+                                                  response, sizeof(response));
         led_set(0, 16, 8);
-        return;
-    }
+        break;
 
-    /* The original endpoint returns the same canonical ack for EE notices. */
-    if (len == 20 && frame[0] == 0xaa && frame[1] == '<' && frame[10] == 0xee) {
-        ramlog_addf(RL_NOTE, "ee %02x -> cloud ack", frame[11]);
-        ESP_LOGI(TAG, "ee %02x -> cloud ack", frame[11]);
-        send_cloud_ack_20(frame, len);
+    case EM3378D_REQUEST_RETRY:
+        if (s_last_response_len) {
+            ramlog_addf(RL_NOTE, "ee %02x -> replay %u B", frame[11],
+                        (unsigned)s_last_response_len);
+            mcu_write(s_last_response, s_last_response_len);
+        } else {
+            ramlog_addf(RL_NOTE, "ee %02x ignored: no prior response", frame[11]);
+        }
         led_set(16, 8, 0);
         return;
-    }
 
-    /* Exact independent response observed from the original endpoint. */
-    if (len == 20 && frame[0] == 0xaa && frame[1] == '<' &&
-        frame[10] == 0x02 && frame[11] == 0x02) {
-        uint8_t out[20];
-        memcpy(out, frame, sizeof(out));
-        out[12] = 0x00;
-        out[16] = 0x05;
+    case EM3378D_REQUEST_HANDSHAKE:
         ramlog_addf(RL_NOTE, "02 02 -> 02 02 reply");
-        ESP_LOGI(TAG, "02 02 -> 02 02 reply");
-        mcu_write(out, sizeof(out));
+        response_len = em3378d_encode_handshake_reply(frame, (size_t)len,
+                                                       response, sizeof(response));
         led_set(0, 16, 8);
-        return;
-    }
+        break;
 
-    if (len == 20 && frame[0] == 0xaa && frame[1] == '<' && frame[10] == 0x52) {
-        if (frame[11] == 0x30) {
-            send_current_weather(frame, len);
-            return;
+    case EM3378D_REQUEST_CURRENT_WEATHER:
+        ramlog_addf(RL_NOTE, "cloud current-weather page");
+        response_len = em3378d_encode_current_weather(frame, (size_t)len,
+                                                       &s_current_weather,
+                                                       response, sizeof(response));
+        break;
+
+    case EM3378D_REQUEST_FORECAST:
+        ramlog_addf(RL_NOTE, "cloud five-day page");
+        response_len = em3378d_encode_forecast(frame, (size_t)len, &s_forecast,
+                                                response, sizeof(response));
+        break;
+
+    case EM3378D_REQUEST_SENSOR_UPLOAD: {
+        em3378d_sensor_upload_t upload;
+        if (em3378d_decode_sensor_upload(frame, (size_t)len, &upload)) {
+            ramlog_addf(RL_NOTE, "sensor upload power=%02x wireless=%02x",
+                        upload.power_status, upload.wireless_status);
         }
-        if (frame[11] == 0x31) {
-            send_five_day_forecast(frame, len);
-            return;
-        }
-    }
-
-    if (len == 20 && frame[0] == 0xaa && frame[1] == '<' &&
-        frame[10] == 0x57 && frame[11] == 0x00) {
-        send_status_reply(frame, len);
-        return;
-    }
-
-    if (len == 20 && frame[0] == 0xaa && frame[1] == '<' &&
-        frame[10] == 0x00 && frame[11] == 0x00) {
-        send_poll_reply(frame, len);
-        return;
-    }
-
-    if (len >= 20 && frame[0] == 0xaa && frame[1] == '<' &&
-        frame[10] == 0x53 && frame[11] == 0x30) {
-        send_sensor_ok(frame, len);
+        response_len = em3378d_encode_sensor_ok(frame, (size_t)len,
+                                                 response, sizeof(response));
         led_set(0, 16, 8);
+        break;
+    }
+
+    case EM3378D_REQUEST_STATUS: {
+        unsigned stage = s_status_reply_index;
+        if (s_status_reply_index < 5) {
+            s_status_reply_index++;
+        }
+        response_len = em3378d_encode_status_reply(frame, (size_t)len, stage,
+                                                    response, sizeof(response));
+        if (response_len) {
+            ramlog_addf(RL_NOTE, "57 00 -> %02x %02x", response[10], response[11]);
+        }
+        break;
+    }
+
+    case EM3378D_REQUEST_POLL:
+        ramlog_addf(RL_NOTE, "cloud poll reply");
+        response_len = em3378d_encode_poll_reply(frame, (size_t)len,
+                                                  response, sizeof(response));
+        break;
+
+    case EM3378D_REQUEST_INVALID:
+        ramlog_addf(RL_NOTE, "frame %d B failed validation", len);
+        ESP_LOGI(TAG, "frame %d B failed validation", len);
+        return;
+
+    case EM3378D_REQUEST_UNKNOWN:
+        ramlog_addf(RL_NOTE, "frame %d B func=%02x subtype=%02x not answered",
+                    len, frame[10], frame[11]);
+        ESP_LOGI(TAG, "frame %d B not answered", len);
         return;
     }
 
-    ramlog_addf(RL_NOTE, "frame %d B func=0x%02x not answered",
-                len, (len > 10) ? frame[10] : 0);
-    ESP_LOGI(TAG, "frame %d B not answered", len);
+    if (response_len) {
+        send_emax_response(response, response_len);
+    }
 }
 
 static void uart_logger_task(void *arg)
