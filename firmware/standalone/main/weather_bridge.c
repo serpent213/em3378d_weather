@@ -420,7 +420,11 @@ static void factory_reset_task(void *argument)
                 nvs_commit(nvs);
                 nvs_close(nvs);
             }
-            vTaskDelay(pdMS_TO_TICKS(200));
+            ESP_LOGW(TAG, "release BOOT to restart in provisioning mode");
+            while (gpio_get_level(RESET_BUTTON) == 0) {
+                vTaskDelay(pdMS_TO_TICKS(50));
+            }
+            vTaskDelay(pdMS_TO_TICKS(100));
             esp_restart();
         }
         vTaskDelay(pdMS_TO_TICKS(100));
