@@ -49,6 +49,7 @@ overrides every real forecast Home Assistant publishes:
 
 import argparse
 import json
+import sys
 
 CONTROL_CODE = 0x00  # Sunny, pinned on the Today panel every run
 DAYS = 5
@@ -90,7 +91,30 @@ def main() -> None:
     group = ap.add_mutually_exclusive_group(required=True)
     group.add_argument("run", nargs="?", type=int, help="run index 0-7")
     group.add_argument("--base", type=lambda v: int(v, 0), help="first code of the run")
+    group.add_argument("--codes", help="comma-separated codes for the four future "
+                                       "panels, e.g. 0x20,0x40,0x80,0xff -- for "
+                                       "probing a spread rather than a block")
     args = ap.parse_args()
+
+    if args.codes is not None:
+        codes = [int(v, 0) for v in args.codes.split(",")]
+        if len(codes) != DAYS - 1:
+            ap.error(f"--codes needs exactly {DAYS - 1} values")
+        if any(not 0 <= c <= 0xff for c in codes):
+            ap.error("codes must stay within 0x00-0xff")
+        # Labelled by panel position, not by code: a spread reaches values whose
+        # degree reading would be unusable (0xff would show as 255 C, if the
+        # panel renders it at all), and an unreadable label cannot be
+        # distinguished from a rejected frame. The legend goes to stderr so the
+        # payload on stdout stays pipeable.
+        doc = payload(0)
+        for slot, code in enumerate(codes, start=1):
+            doc["forecast"][slot]["condition_code"] = code
+            doc["forecast"][slot]["temperature_c"] = float(slot)
+        for slot, code in enumerate(codes, start=1):
+            print(f"label {slot} = 0x{code:02x}", file=sys.stderr)
+        print(json.dumps(doc))
+        return
 
     if args.base is not None:
         base = args.base
