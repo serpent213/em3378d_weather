@@ -155,6 +155,18 @@ static bool parse_forecast(const char *data, size_t len)
                 json_number(day, "low_temperature_c", &low);
         if (valid) {
             forecast.days[i].condition_code = condition_code(condition->valuestring);
+            /* Optional raw override. The LCD's condition table is only five
+             * codes decoded out of twenty named conditions (protocol.md,
+             * "Remaining unknowns"), and mapping it means putting codes on the
+             * panel that no Home Assistant condition string reaches. The key is
+             * absent from every message Home Assistant publishes, so the normal
+             * path is untouched; `condition` stays required so a malformed
+             * sweep payload still fails the same validation as any other. */
+            double raw_code;
+            if (json_number(day, "condition_code", &raw_code) &&
+                raw_code >= 0.0 && raw_code <= 255.0) {
+                forecast.days[i].condition_code = (uint8_t)raw_code;
+            }
             forecast.days[i].precipitation_probability_pct = clamp_percent(precipitation);
             forecast.days[i].high_temperature_raw = temperature_raw(high);
             forecast.days[i].low_temperature_raw = temperature_raw(low);

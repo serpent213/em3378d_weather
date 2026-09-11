@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Emit an em3378d/forecast payload that puts raw LCD condition codes on the panel.
+
+Five of the twenty conditions the W4 manual names are decoded (protocol.md,
+"52/31: five-day forecast"); the rest are unknown because they need weather that
+does not arrive on demand. Since the firmware is the server, they can be asked
+for directly instead: `condition_code` overrides the mapped value, so a run puts
+four chosen codes on the four future panels.
+
+The Today panel is excluded deliberately. It animates and renders the same code
+differently from the smaller future panels, so it is pinned to 0x00 across every
+run and acts as a control -- if Today ever stops showing Sunny, something other
+than the swept code changed.
+
+Each future day's high temperature is set to its own code, so a photograph
+carries its own labels and needs no notes. That doubles as an acceptance check:
+the console silently ignores a forecast it dislikes, and a stale panel shows the
+previous run's temperatures rather than the ones just sent.
+
+Eight runs of four cover 0x00-0x1f -- enough for a 5-bit field and for a 20-entry
+index, with the 12 values past the manual's list being exactly where a bitfield
+would reveal itself by rendering combinations nobody named.
+
+Usage:
+    python3 tools/icon_sweep.py <run 0-7> | mosquitto_pub -h ha -t em3378d/forecast -s
+    python3 tools/icon_sweep.py --base 0x1c | ...
+
+Then power-cycle the console and photograph the strip. The battery compartment
+is unpopulated, so the barrel jack is the only supply -- but bulk capacitance
+alone carried it through the USB-C supply's output resets on 2026-09-11 without
+dropping its cached sensor readings, so pull the jack and wait for the panel to
+go fully dark before reconnecting.
+"""
+
+import argparse
+import json
+
+CONTROL_CODE = 0x00  # Sunny, pinned on the Today panel every run
+DAYS = 5
+
+
+def payload(base: int) -> dict:
+    # Fixed synthetic current conditions: nothing here is under test, and holding
+    # them constant keeps the only variable the four condition codes.
+    doc = {
+        "condition": "sunny",
+        "temperature_c": 20.0,
+        "humidity_pct": 50.0,
+        "dew_point_c": 10.0,
+        "feels_like_c": 20.0,
+        "pressure_hpa": 1013.0,
+        "wind_speed_kmh": 0.0,
+        "wind_direction_deg": 0.0,
+        "forecast": [],
+    }
+    for slot in range(DAYS):
+        code = CONTROL_CODE if slot == 0 else base + slot - 1
+        doc["forecast"].append({
+            # Required by the parser and then overridden; the sweep never relies
+            # on this string meaning anything.
+            "condition": "sunny",
+            "condition_code": code,
+            # Held at zero so precipitation probability cannot influence what the
+            # panel draws. One variable at a time.
+            "precipitation_probability": 0,
+            "temperature_c": float(code),
+            "low_temperature_c": 0.0,
+        })
+    return doc
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    group = ap.add_mutually_exclusive_group(required=True)
+    group.add_argument("run", nargs="?", type=int, help="run index 0-7")
+    group.add_argument("--base", type=lambda v: int(v, 0), help="first code of the run")
+    args = ap.parse_args()
+
+    if args.base is not None:
+        base = args.base
+    else:
+        if not 0 <= args.run <= 7:
+            ap.error("run must be 0-7")
+        base = args.run * 4
+
+    codes = [base + i for i in range(DAYS - 1)]
+    if any(c > 0xff for c in codes):
+        ap.error("codes must stay within 0x00-0xff")
+    print(json.dumps(payload(base)))
+
+
+if __name__ == "__main__":
+    main()
