@@ -21,8 +21,18 @@ Eight runs of four cover 0x00-0x1f -- enough for a 5-bit field and for a 20-entr
 index, with the 12 values past the manual's list being exactly where a bitfield
 would reveal itself by rendering combinations nobody named.
 
+Publish RETAINED. The bridge board draws its power from the console's module
+socket, so power-cycling the console reboots the ESP32 too, and the forecast is
+held in RAM -- NVS stores only the MQTT settings. A plain publish is therefore
+lost at exactly the moment it is needed: the firmware comes back with
+s_weather_valid false, serves the console nothing, and the console keeps showing
+the forecast it already had, which looks entirely normal and is not yours.
+Retained, the broker re-delivers on resubscribe, well before the console
+finishes its cold start and asks.
+
 Usage:
-    python3 tools/icon_sweep.py <run 0-7> | mosquitto_pub -h ha -t em3378d/forecast -s
+    python3 tools/icon_sweep.py <run 0-7> \
+        | mosquitto_pub -h ha -t em3378d/forecast -r -s
     python3 tools/icon_sweep.py --base 0x1c | ...
 
 Then power-cycle the console and photograph the strip. The battery compartment
@@ -30,6 +40,11 @@ is unpopulated, so the barrel jack is the only supply -- but bulk capacitance
 alone carried it through the USB-C supply's output resets on 2026-09-11 without
 dropping its cached sensor readings, so pull the jack and wait for the panel to
 go fully dark before reconnecting.
+
+Afterwards, clear the retained value or it outlives the sweep and quietly
+overrides every real forecast Home Assistant publishes:
+
+    mosquitto_pub -h ha -t em3378d/forecast -r -n
 """
 
 import argparse
