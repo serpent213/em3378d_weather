@@ -284,6 +284,19 @@ size_t em3378d_encode_forecast(const uint8_t *request, size_t request_len,
     return finish_response(out, len);
 }
 
+/* Indoor is the console's own wired sensor and carries no wirelessStatus bits.
+ * The three remote channels occupy bit pairs 0..1, 2..3 and 4..5 of offset 46;
+ * a live channel clears at least one bit of its pair, so 0b11 is the only
+ * absent state. See protocol.md, "53/30: station sensor upload". */
+static bool sensor_source_rf_present(uint8_t wireless_status, size_t source)
+{
+    if (source == 0) {
+        return true;
+    }
+    const unsigned pair = (wireless_status >> (2u * (unsigned)(source - 1))) & 0x3u;
+    return pair != 0x3u;
+}
+
 bool em3378d_decode_sensor_upload(const uint8_t *frame, size_t len,
                                   em3378d_sensor_upload_t *upload)
 {
@@ -296,19 +309,45 @@ bool em3378d_decode_sensor_upload(const uint8_t *frame, size_t len,
     decode_timestamp(payload + 2, &upload->timestamp);
     upload->weather_refresh_status = payload[8];
 
+    /* A remote channel must clear two independent gates: its own block sentinel
+     * and the console's wirelessStatus. The block alone is not enough, because
+     * 433 MHz is shared with garage remotes, TPMS and the neighbours' sensors,
+     * and a single stray OOK decode drops a plausible-looking reading into an
+     * unused channel. Downstream that becomes a sensor which reads -25 C for
+     * days, because an MQTT sensor holds its last value rather than going
+     * unavailable. Requiring the console to agree that it is hearing the
+     * channel at all discards those.
+     *
+     * The trade is a false negative if the pair rule turns out wrong for a
+     * value not yet observed: a live channel would be dropped rather than a
+     * dead one published. That failure announces itself -- the console's LCD
+     * keeps showing the channel while MQTT omits it -- where publishing junk
+     * does not. */
+    const uint8_t wireless_status = payload[46];
+
     for (size_t source = 0; source < EM3378D_SENSOR_SOURCES; source++) {
         const uint8_t *block = payload + 9 + source * 9;
+        const bool rf_present = sensor_source_rf_present(wireless_status, source);
         for (size_t reading = 0; reading < EM3378D_SENSOR_READINGS; reading++) {
             const uint8_t *raw = block + reading * 3;
             em3378d_sensor_reading_t *decoded = &upload->sources[source].readings[reading];
-            decoded->available = raw[0] != 0xff || raw[1] != 0xff || raw[2] != 0xff;
-            decoded->temperature_raw = read_le16(raw);
+            const uint16_t temperature_raw = read_le16(raw);
+            /* Per field, not per byte. raw[0] is the low half of a little-endian
+             * temperature and is legitimately 0xff at -11 C, so a byte-wise test
+             * cannot speak for the temperature; only the full 0xffff does.
+             * Humidity is a percent, which makes >100 junk and 0xff absent. The
+             * previous OR accepted a block with no temperature at all and
+             * published 0xffff as roughly 3573 C. */
+            decoded->available = rf_present &&
+                                 temperature_raw != 0xffffu &&
+                                 raw[2] <= 100u;
+            decoded->temperature_raw = temperature_raw;
             decoded->humidity_pct = raw[2];
         }
     }
 
     upload->power_status = payload[45];
-    upload->wireless_status = payload[46];
+    upload->wireless_status = wireless_status;
     upload->pressure_available = payload[47] != 0xff || payload[48] != 0xff;
     upload->pressure_hpa = read_le16(payload + 47);
     upload->local_forecast_available = payload[49] != 0xff;

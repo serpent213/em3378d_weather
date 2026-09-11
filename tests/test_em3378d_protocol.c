@@ -234,12 +234,98 @@ static void test_sensor_upload_decoder(void)
     assert(!upload.local_forecast_available);
 }
 
+/* Frame layout of SENSOR_UPLOAD, for the mutations below: the 50-byte payload
+ * starts at 16, so source s occupies 25 + s*9 (0 indoor, 1..3 remote) and
+ * wirelessStatus sits at 62. The last four bytes are two check bytes and the
+ * cc 3e trailer. */
+#define UPLOAD_SOURCE(s) (25u + (s) * 9u)
+#define UPLOAD_WIRELESS_STATUS 62u
+
+static void reseal_upload(uint8_t *frame, size_t len)
+{
+    uint8_t checksum = 1;
+    for (size_t i = 10; i < len - 4; i++) {
+        checksum = (uint8_t)(checksum + frame[i]);
+    }
+    frame[len - 4] = checksum;
+    uint32_t sum = 0;
+    for (size_t i = 0; i < len - 4; i++) {
+        sum += frame[i];
+    }
+    frame[len - 3] = (uint8_t)(sum >> 8);
+}
+
+static void put_reading(uint8_t *frame, size_t source, uint16_t raw, uint8_t humidity)
+{
+    uint8_t *block = frame + UPLOAD_SOURCE(source);
+    block[0] = (uint8_t)raw;
+    block[1] = (uint8_t)(raw >> 8);
+    block[2] = humidity;
+}
+
+static void test_sensor_gate(void)
+{
+    uint8_t frame[sizeof(SENSOR_UPLOAD)];
+    em3378d_sensor_upload_t upload;
+
+    /* A stray OOK decode lands a plausible -25 C in channel 2, which the
+     * console is not reporting as live. The block alone would accept it. */
+    memcpy(frame, SENSOR_UPLOAD, sizeof(frame));
+    put_reading(frame, 2, 0x0302, 53);
+    reseal_upload(frame, sizeof(frame));
+    assert(em3378d_decode_sensor_upload(frame, sizeof(frame), &upload));
+    assert(frame[UPLOAD_WIRELESS_STATUS] == 0xfc); /* channel 2 pair is 0b11 */
+    assert(!upload.sources[2].readings[0].available);
+
+    /* Same block, but now wirelessStatus agrees that channel 2 is live. The
+     * gate must not be a blanket refusal. */
+    frame[UPLOAD_WIRELESS_STATUS] = 0xf0;
+    reseal_upload(frame, sizeof(frame));
+    assert(em3378d_decode_sensor_upload(frame, sizeof(frame), &upload));
+    assert(upload.sources[2].readings[0].available);
+    assert(upload.sources[2].readings[0].temperature_raw == 0x0302);
+
+    /* Temperature absent, humidity present. The old byte-wise OR called this
+     * available and published 0xffff as roughly 3573 C. */
+    memcpy(frame, SENSOR_UPLOAD, sizeof(frame));
+    put_reading(frame, 1, 0xffff, 40);
+    reseal_upload(frame, sizeof(frame));
+    assert(em3378d_decode_sensor_upload(frame, sizeof(frame), &upload));
+    assert(!upload.sources[1].readings[0].available);
+
+    /* Humidity is a percent; 200 is not a reading. */
+    memcpy(frame, SENSOR_UPLOAD, sizeof(frame));
+    put_reading(frame, 1, 0x060f, 200);
+    reseal_upload(frame, sizeof(frame));
+    assert(em3378d_decode_sensor_upload(frame, sizeof(frame), &upload));
+    assert(!upload.sources[1].readings[0].available);
+
+    /* A low byte of 0xff is legitimate: raw 0x03ff is about -11 C. A byte-wise
+     * test would have been wrong about this one in the other direction. */
+    memcpy(frame, SENSOR_UPLOAD, sizeof(frame));
+    put_reading(frame, 1, 0x03ff, 61);
+    reseal_upload(frame, sizeof(frame));
+    assert(em3378d_decode_sensor_upload(frame, sizeof(frame), &upload));
+    assert(upload.sources[1].readings[0].available);
+    assert(em3378d_temperature_raw_to_millicelsius(0x03ff) < -10000);
+
+    /* Indoor is wired and carries no wirelessStatus bits, so it survives an
+     * offset 46 that declares every remote channel absent. */
+    memcpy(frame, SENSOR_UPLOAD, sizeof(frame));
+    frame[UPLOAD_WIRELESS_STATUS] = 0xff;
+    reseal_upload(frame, sizeof(frame));
+    assert(em3378d_decode_sensor_upload(frame, sizeof(frame), &upload));
+    assert(upload.sources[0].readings[0].available);
+    assert(!upload.sources[1].readings[0].available);
+}
+
 int main(void)
 {
     test_validation_and_classification();
     test_exact_encoders();
     test_temperature_conversion();
     test_sensor_upload_decoder();
+    test_sensor_gate();
     puts("em3378d protocol tests passed");
     return 0;
 }
