@@ -1,4 +1,11 @@
 # Name,   Type, SubType, Offset,  Size
+# nvs keeps its original offset and size so Wi-Fi provisioning and the MQTT
+# settings survive the reflash onto this layout.
 nvs,      data, nvs,     0x9000,  0x6000
 phy_init, data, phy,     0xf000,  0x1000
-factory,  app,  factory, 0x10000, 0x300000
+otadata,  data, ota,     0x10000, 0x2000
+# Two 1.875 MiB slots on a 4 MiB part, against an image of about 1.6 MiB. App
+# partitions must start on a 0x10000 boundary, which strands 56 KiB after
+# otadata; 128 KiB is left spare at the top.
+ota_0,    app,  ota_0,   0x20000, 0x1E0000
+ota_1,    app,  ota_1,   0x200000,0x1E0000

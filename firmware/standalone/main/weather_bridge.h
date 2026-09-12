@@ -2,13 +2,21 @@
 #define WEATHER_BRIDGE_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "em3378d_protocol.h"
 
 typedef void (*weather_bridge_link_callback_t)(bool connected);
 
+/* `hold` takes the LED away from the UART activity indication for the duration
+ * of an update, so a long OTA shows its phase instead of flickering with
+ * console traffic. Passing hold=false hands it back. */
+typedef void (*weather_bridge_led_callback_t)(uint8_t r, uint8_t g, uint8_t b,
+                                              bool hold);
+
 void weather_bridge_start(bool barometer_present,
-                          weather_bridge_link_callback_t link_callback);
+                          weather_bridge_link_callback_t link_callback,
+                          weather_bridge_led_callback_t led_callback);
 bool weather_bridge_get_weather(em3378d_current_weather_t *current,
                                 em3378d_forecast_t *forecast);
 void weather_bridge_publish_sensors(const em3378d_sensor_upload_t *upload,

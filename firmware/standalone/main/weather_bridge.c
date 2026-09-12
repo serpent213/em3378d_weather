@@ -1,5 +1,6 @@
 #include "weather_bridge.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,6 +9,9 @@
 #include "cJSON.h"
 #include "driver/gpio.h"
 #include "esp_event.h"
+#include "esp_http_client.h"
+#include "esp_https_ota.h"
+#include "esp_ota_ops.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
@@ -28,6 +32,8 @@
 #define MQTT_FORECAST_TOPIC "em3378d/forecast"
 #define MQTT_STATE_TOPIC "em3378d/state"
 #define MQTT_STATUS_TOPIC "em3378d/status"
+#define MQTT_OTA_TOPIC "em3378d/ota"
+#define MQTT_OTA_STATUS_TOPIC "em3378d/ota/status"
 #define PROVISIONING_POP "em3378d"
 #define RESET_BUTTON GPIO_NUM_9
 
@@ -369,6 +375,201 @@ static void publish_discovery(void)
     }
 }
 
+/* ---- OTA ----------------------------------------------------------------
+ *
+ * Publish an image URL to em3378d/ota and the board fetches it and reboots.
+ * The board sits inside the console, so once it is mounted USB is not a
+ * realistic way to change anything.
+ *
+ * Rollback is armed in sdkconfig: a freshly written image boots in
+ * PENDING_VERIFY and reverts on the next restart unless it confirms itself.
+ * This confirms only from the MQTT connect handler, so the test an image has
+ * to pass is "reaches the broker" -- which is exactly the capability needed to
+ * push a replacement. An image that boots but cannot be talked to undoes
+ * itself rather than stranding the board.
+ */
+#define LED_OTA_FETCH_A   16, 0, 16   /* magenta, alternating with B to show life */
+#define LED_OTA_FETCH_B    4, 0,  4
+#define LED_OTA_FINISH    16, 16, 0   /* yellow: verifying and activating */
+#define LED_OTA_OK         0, 24, 0   /* green: written, about to reboot */
+#define LED_OTA_FAIL      24, 0,  0   /* red: held briefly, then the LED is released */
+
+static weather_bridge_led_callback_t s_led;
+static char s_ota_url[256];
+static volatile bool s_ota_running;
+
+static void ota_status(const char *text)
+{
+    if (s_mqtt) {
+        esp_mqtt_client_publish(s_mqtt, MQTT_OTA_STATUS_TOPIC, text, 0, 1, 0);
+    }
+}
+
+/* Called on every MQTT connect; does nothing unless this boot is on trial. */
+static void ota_confirm_if_pending(void)
+{
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    esp_ota_img_states_t state;
+    if (!running || esp_ota_get_state_partition(running, &state) != ESP_OK) {
+        return;
+    }
+    if (state != ESP_OTA_IMG_PENDING_VERIFY) {
+        return;
+    }
+    if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
+        ESP_LOGW(TAG, "OTA image confirmed: broker reachable from %s", running->label);
+        ota_status("confirmed");
+    } else {
+        ESP_LOGE(TAG, "could not confirm OTA image; it will roll back");
+    }
+}
+
+static void ota_led(uint8_t r, uint8_t g, uint8_t b, bool hold)
+{
+    if (s_led) {
+        s_led(r, g, b, hold);
+    }
+}
+
+/* Fetched in ranged chunks rather than as one long stream.
+ *
+ * A single 1.7 MB GET does not survive this link: at about -88 dBm the first
+ * attempt aborted mid-transfer with errno 113 while the MQTT socket timed out
+ * underneath it. Ranged requests keep each transfer short, so a stall costs one
+ * chunk instead of the whole image, and they give a progress figure worth
+ * publishing. Weak radio remains the underlying problem; this only stops it
+ * being fatal. */
+#define OTA_CHUNK_BYTES (32 * 1024)
+
+static void ota_task(void *argument)
+{
+    (void)argument;
+    esp_http_client_config_t http = {
+        .url = s_ota_url,
+        .timeout_ms = 20000,
+        .keep_alive_enable = true,
+    };
+    esp_https_ota_config_t config = {
+        .http_config = &http,
+        .partial_http_download = true,
+        .max_http_request_size = OTA_CHUNK_BYTES,
+    };
+
+    ESP_LOGW(TAG, "OTA starting from %s", s_ota_url);
+    ota_status("fetching");
+    ota_led(LED_OTA_FETCH_A, true);
+
+    esp_https_ota_handle_t handle = NULL;
+    esp_err_t err = esp_https_ota_begin(&config, &handle);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "OTA begin failed: %s", esp_err_to_name(err));
+        goto failed;
+    }
+
+    int total = esp_https_ota_get_image_size(handle);
+    int last_percent = -1;
+    bool tick = false;
+    while ((err = esp_https_ota_perform(handle)) == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
+        tick = !tick;
+        /* Not a ternary: the colour macros expand to comma-separated argument
+         * lists, which a ternary would swallow. */
+        if (tick) {
+            ota_led(LED_OTA_FETCH_A, true);
+        } else {
+            ota_led(LED_OTA_FETCH_B, true);
+        }
+        if (total > 0) {
+            int percent = esp_https_ota_get_image_len_read(handle) * 100 / total;
+            if (percent >= last_percent + 10) {
+                last_percent = percent - (percent % 10);
+                char text[24];
+                snprintf(text, sizeof(text), "fetching %d%%", last_percent);
+                ota_status(text);
+                ESP_LOGI(TAG, "OTA %s", text);
+            }
+        }
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "OTA transfer failed: %s", esp_err_to_name(err));
+        esp_https_ota_abort(handle);
+        goto failed;
+    }
+
+    ota_status("verifying");
+    ota_led(LED_OTA_FINISH, true);
+    if (!esp_https_ota_is_complete_data_received(handle)) {
+        ESP_LOGE(TAG, "OTA image truncated");
+        esp_https_ota_abort(handle);
+        err = ESP_ERR_INVALID_SIZE;
+        goto failed;
+    }
+    err = esp_https_ota_finish(handle);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "OTA finish failed: %s", esp_err_to_name(err));
+        goto failed;
+    }
+
+    ESP_LOGW(TAG, "OTA written, restarting");
+    ota_status("written, restarting");
+    ota_led(LED_OTA_OK, true);
+    /* Let the status publish leave before the reboot. */
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    esp_restart();
+
+failed:
+    ota_status(esp_err_to_name(err));
+    ota_led(LED_OTA_FAIL, true);
+    vTaskDelay(pdMS_TO_TICKS(5000));
+    /* Hand the LED back to the console-traffic indication. */
+    ota_led(0, 0, 0, false);
+    s_ota_running = false;
+    vTaskDelete(NULL);
+}
+
+static void ota_command(const char *data, int len)
+{
+    if (s_ota_running) {
+        ESP_LOGW(TAG, "OTA already in progress, command ignored");
+        return;
+    }
+    /* Clear any retained copy immediately. A retained image URL would restart
+     * the update on every boot, and the reboot at the end of a successful one
+     * would make that a loop. The zero-length publish arrives back here and is
+     * dropped by the length check below. */
+    esp_mqtt_client_publish(s_mqtt, MQTT_OTA_TOPIC, "", 0, 1, 1);
+
+    while (len > 0 && isspace((unsigned char)data[len - 1])) {
+        len--;
+    }
+    if (len <= 0) {
+        return;
+    }
+    if ((size_t)len >= sizeof(s_ota_url)) {
+        ESP_LOGW(TAG, "OTA url too long (%d bytes)", len);
+        ota_status("url too long");
+        return;
+    }
+    memcpy(s_ota_url, data, (size_t)len);
+    s_ota_url[len] = '\0';
+    if (strncmp(s_ota_url, "http://", 7) != 0 && strncmp(s_ota_url, "https://", 8) != 0) {
+        ESP_LOGW(TAG, "OTA payload is not a url, ignored");
+        ota_status("not a url");
+        return;
+    }
+    s_ota_running = true;
+    if (xTaskCreate(ota_task, "ota", 8192, NULL, 5, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "could not start OTA task");
+        ota_status("no memory for ota task");
+        s_ota_running = false;
+    }
+}
+
+static bool topic_is(esp_mqtt_event_handle_t event, const char *topic)
+{
+    return event->topic_len == (int)strlen(topic) &&
+           memcmp(event->topic, topic, (size_t)event->topic_len) == 0;
+}
+
 static void mqtt_event_handler(void *argument, esp_event_base_t base,
                                int32_t event_id, void *event_data)
 {
@@ -379,14 +580,14 @@ static void mqtt_event_handler(void *argument, esp_event_base_t base,
         s_mqtt_connected = true;
         esp_mqtt_client_publish(s_mqtt, MQTT_STATUS_TOPIC, "online", 0, 1, 1);
         esp_mqtt_client_subscribe(s_mqtt, MQTT_FORECAST_TOPIC, 1);
+        esp_mqtt_client_subscribe(s_mqtt, MQTT_OTA_TOPIC, 1);
         publish_discovery();
+        ota_confirm_if_pending();
         ESP_LOGI(TAG, "MQTT connected");
     } else if (event_id == MQTT_EVENT_DISCONNECTED) {
         s_mqtt_connected = false;
         ESP_LOGW(TAG, "MQTT disconnected");
-    } else if (event_id == MQTT_EVENT_DATA &&
-               event->topic_len == (int)strlen(MQTT_FORECAST_TOPIC) &&
-               memcmp(event->topic, MQTT_FORECAST_TOPIC, event->topic_len) == 0) {
+    } else if (event_id == MQTT_EVENT_DATA && topic_is(event, MQTT_FORECAST_TOPIC)) {
         if (event->current_data_offset != 0 || event->data_len != event->total_data_len) {
             ESP_LOGW(TAG, "forecast payload exceeds MQTT buffer");
         } else if (parse_forecast(event->data, (size_t)event->data_len)) {
@@ -394,6 +595,8 @@ static void mqtt_event_handler(void *argument, esp_event_base_t base,
         } else {
             ESP_LOGW(TAG, "invalid forecast payload ignored");
         }
+    } else if (event_id == MQTT_EVENT_DATA && topic_is(event, MQTT_OTA_TOPIC)) {
+        ota_command(event->data, event->data_len);
     }
 }
 
@@ -482,8 +685,10 @@ static void factory_reset_task(void *argument)
 }
 
 void weather_bridge_start(bool barometer_present,
-                          weather_bridge_link_callback_t link_callback)
+                          weather_bridge_link_callback_t link_callback,
+                          weather_bridge_led_callback_t led_callback)
 {
+    s_led = led_callback;
     esp_err_t nvs_result = nvs_flash_init();
     if (nvs_result == ESP_ERR_NVS_NO_FREE_PAGES ||
         nvs_result == ESP_ERR_NVS_NEW_VERSION_FOUND) {

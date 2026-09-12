@@ -376,13 +376,33 @@ static void usb_dump_task(void *arg)
     }
 }
 
-static void led_set(uint8_t r, uint8_t g, uint8_t b)
+/* Set while an OTA owns the LED, so console traffic cannot overwrite the phase
+ * colour with its activity flicker. */
+static volatile bool s_led_held;
+
+static void led_write(uint8_t r, uint8_t g, uint8_t b)
 {
     if (!s_led) {
         return;
     }
     led_strip_set_pixel(s_led, 0, r, g, b);
     led_strip_refresh(s_led);
+}
+
+/* Activity indication: silently ignored while an OTA holds the LED. */
+static void led_set(uint8_t r, uint8_t g, uint8_t b)
+{
+    if (s_led_held) {
+        return;
+    }
+    led_write(r, g, b);
+}
+
+/* Always wins. hold=true keeps it that way until a hold=false call. */
+static void led_override(uint8_t r, uint8_t g, uint8_t b, bool hold)
+{
+    s_led_held = hold;
+    led_write(r, g, b);
 }
 
 static void led_init(void)
@@ -959,7 +979,7 @@ void app_main(void)
     lierda_pins_module_up();
 
     bmp388_init(&s_bmp388);
-    weather_bridge_start(s_bmp388.present, wifi_link_changed);
+    weather_bridge_start(s_bmp388.present, wifi_link_changed, led_override);
 
     xTaskCreate(usb_dump_task, "usb_dump", 8192, NULL, 4, NULL);
 

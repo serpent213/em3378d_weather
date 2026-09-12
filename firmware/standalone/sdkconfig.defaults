@@ -9,3 +9,13 @@ CONFIG_ESP_PROTOCOMM_SUPPORT_SECURITY_VERSION_1=y
 CONFIG_ESP_PROTOCOMM_SUPPORT_SECURITY_VERSION_2=n
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# OTA: start each updated image in PENDING_VERIFY and roll back unless the app
+# confirms itself. The app confirms only once it reaches the MQTT broker, which
+# makes "can be updated again" the validity test -- an image that cannot be
+# fixed remotely undoes itself instead of stranding a mounted board.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# The image is served from the LAN over plain HTTP; there is no CA to pin.
+CONFIG_OTA_ALLOW_HTTP=y
+# Fetch the image in ranged chunks. One continuous 1.7 MB GET does not survive
+# this Wi-Fi link; see the OTA comment in weather_bridge.c.
+CONFIG_ESP_HTTPS_OTA_ENABLE_PARTIAL_DOWNLOAD=y
