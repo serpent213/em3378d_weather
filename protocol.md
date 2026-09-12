@@ -682,17 +682,44 @@ Later RF observations and the app API map payload offset 46 to the backend's
 | channels 1 and 3 | `ce`, `cc` |
 
 The relevant bit pairs are bits 0..1 for channel 1, 2..3 for channel 2, and
-4..5 for channel 3. A live channel clears at least one bit in its pair, but the
-long capture disproves the earlier assumption that both bits must be clear.
-Combined-channel values compose as expected (`fe & cf = ce`, `fc & cf = cc`).
-The separate meaning of each bit remains unknown.
+4..5 for channel 3. Combined-channel values compose as expected
+(`fe & cf = ce`, `fc & cf = cc`).
 
-One unchanged channel-1 reading and two unchanged channel-2 readings each
-remained in the upload block for approximately two hours and then reverted to
-all `ff`, with offset 46 returning to `ff`. This suggests that the console
-expires stale RF readings after roughly two hours. A subsequently restored
-channel-3 sensor changed from `ff` to live, varying values and changed offset 46
-to `cf`, confirming the channel-3 block assignment.
+**Each pair is a two-stage age counter for that channel**, not a presence flag
+with a spare bit:
+
+| Pair | Meaning |
+|---|---|
+| `00` | a reading was received within the last hour |
+| `10` | held — nothing heard for one hour, block still carries the old value |
+| `11` | expired — nothing heard for two hours, block reverts to `ff` |
+
+Confirmed across the 16,784 sensor uploads of the 2026-08-14 capture. Channel 3,
+whose sensor reported normally throughout, sat at `00` for all 15,458 of its
+live samples and never once set its high bit. Channels 1 and 2 each held an
+unchanging reading through complete cycles, and in every such run the high bit
+flipped exactly once, at sample 118 of 236 — an hour after the channel went
+live, with expiry an hour after that:
+
+```text
+ch1  live 04:07:41 -> 06:06:31   high bit set 05:07:04
+ch1  live 12:09:40 -> 14:07:50   high bit set 13:09:16
+ch2  live 07:09:58 -> 09:07:52   high bit set 08:09:25
+```
+
+The high bit is therefore a latch, not a per-cycle marker: it is set once when a
+reading passes an hour old and stays set until expiry. Watching it over a few
+minutes shows nothing, which is how it was briefly and wrongly dismissed.
+
+This is the console's own early warning that it has stopped hearing a sensor,
+and it arrives a full hour before the reading disappears. Nothing downstream
+uses it yet. On 2026-09-11 two channels stopped being received at about 16:30
+and 16:44 and the failure only became visible at 18:30 and 18:44 when the blocks
+expired; the `10` state would have shown it at roughly 17:30.
+
+It is **not** a battery flag. On 2026-09-12 a channel-1 sensor that the console
+was itself flagging as low battery sat at `00` throughout, and in the August
+capture the same channel toggled its high bit while its battery was healthy.
 
 The clean structural match, app-API values, and absent-channel sentinels make
 the temperature/humidity mapping confirmed.
@@ -711,14 +738,9 @@ own low-battery indicator as the witness.
 Bit 1 is unrelated to the battery: clear in August, set both before and after
 the swap. The remaining bits have only ever been observed as zero.
 
-The individual meanings of each `wirelessStatus` bit remain unknown beyond the
-low bit of each pair, which is presence and is used to gate readings. The high
-bit is **not** a low-battery flag: on 2026-09-12 a channel-1 sensor that the
-console was flagging as low battery held a high bit of 0 across every sample of
-a seven-minute trace, and never toggled during it, which leaves a stale/fresh
-reading unsupported as well. Where the console takes its per-channel battery
-indication from is still unidentified, and it is not in offset 45 -- those bits
-stayed clear while a remote channel was flagged low. This capture has
+Where the console takes its per-channel remote low-battery indication from is
+still unidentified. It is in neither of these two bytes, and the 50-byte upload
+has no unaccounted field, so it may not be uploaded at all. This capture has
 `ff ff` for uploaded pressure even though the display showed 1022.0 hPa; that
 displayed pressure came from the downloaded `52/30` cloud-weather packet. The
 API's `atmos` value follows that backend pressure when local uploaded pressure
@@ -941,9 +963,8 @@ timer or manual injection. Remaining limitations are:
   condition/icon code table itself is now mapped; see "52/31 condition codes".
 - Whether `52/31` codes `01` and `03` are real table entries or unmapped values
   falling through to the default, which shares their artwork on the future panels.
-- Meaning of `53/30` `powerStatus` bit 1, and of the `wirelessStatus` high bit
-  in each channel pair. Bit 0 of `powerStatus` is the console backup battery;
-  the low bit of each `wirelessStatus` pair is channel presence.
+- Meaning of `53/30` `powerStatus` bit 1. Bit 0 is the console backup battery,
+  and the `wirelessStatus` pairs are per-channel age counters.
 - Where the per-channel remote low-battery indication is carried. It is in
   neither of the two bytes above.
 - Whether a valid server may proactively send `52` responses or must first
