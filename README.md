@@ -1,6 +1,6 @@
-# EM3378D weather station, without the cloud
+# EM3378D (W4) weather station, without the cloud
 
-A 2017 Emax/FanJu EM3378D console, a colour-LCD weather station with 433 MHz
+A 2017 Emax EM3378D/FanJu W4 console, a colour-LCD weather station with 433 MHz
 outdoor sensors, with its Wi-Fi module replaced by an ESP32-C6 that speaks the
 console's own protocol. Home Assistant supplies the weather; the console's
 sensor readings come back out over MQTT. Apart from NTP, which can be pointed
@@ -9,7 +9,7 @@ at the router, nothing leaves the LAN.
 ![The running console, a FanJu-branded EM3378D, showing indoor and outdoor temperature and humidity, a five-day forecast strip, a wind rose, and 1022 hPa from the added barometer](photos/w4_station_running.jpg)
 
 Running on the replacement. Everything on this panel except the console's own
-sensor readings arrives over MQTT -- the forecast strip, the wind rose, the
+sensor readings arrives over MQTT – the forecast strip, the wind rose, the
 clock, and the pressure, which is the added BMP388 reduced to sea level rather
 than a figure from a weather service. The bezel says **FanJu**: this hardware
 is sold under several names, so the branding is not a reliable way to identify
@@ -82,7 +82,7 @@ for building, provisioning, the MQTT payloads and the Home Assistant side.
 publishing an image URL to an MQTT topic, so anyone who can publish to that
 topic can flash the board, and the image itself travels over plain HTTP and is
 unsigned. The firmware checks the incoming image's ESP-IDF project name, which
-catches a wrong URL but is not a security measure -- the name lives in the
+catches a wrong URL but is not a security measure – the name lives in the
 image, so anything can claim it. The trust boundary is the broker. On a network
 where that is not good enough, give the broker credentials and an ACL on
 `em3378d/ota`, and see the OTA section of [firmware.md](firmware.md) before
@@ -110,7 +110,7 @@ reduced to sea level, so the raw reading has to be corrected before it can be
 displayed alongside them. The correction is a single additive constant, applied
 in Home Assistant rather than in firmware so that recalibrating it is a config
 reload instead of a flash, and calibrated by comparison against a nearby
-official station rather than computed from an altitude -- altitude error and the
+official station rather than computed from an altitude – altitude error and the
 sensor's own absolute offset are indistinguishable in the output, and only their
 sum matters. Raw station pressure remains what gets recorded, so recalibrating
 never invalidates stored history.
