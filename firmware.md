@@ -27,20 +27,58 @@ Once the board is mounted inside the console, prefer [OTA](#ota) over USB.
 
 ## Provisioning
 
-On a device without stored Wi-Fi credentials, BLE advertises as
-`EM3378D_xxxxxx`. Provision it with the Espressif Provisioning app using proof
-of possession `em3378d`. The normal app flow only needs the Wi-Fi SSID and
-password; MQTT defaults to `ha.fritz.box:1883` without authentication.
+Wi-Fi credentials and MQTT settings are both set once, over BLE, at
+provisioning time.
 
-The optional `custom-data` provisioning endpoint accepts:
+On a device with no stored Wi-Fi credentials the firmware starts the
+provisioning manager and advertises as `EM3378D_xxxxxx`, where the suffix is
+the last three bytes of the station MAC. Security scheme 1, proof of possession
+`em3378d`. The Espressif Provisioning app handles the normal case and only
+needs the SSID and password; MQTT then stays at its built-in default of
+`ha.fritz.box:1883` with no authentication.
+
+To set MQTT as well, use the `custom-data` endpoint, which takes any subset of:
 
 ```json
 {"host":"ha.fritz.box","port":1883,"username":"","password":""}
 ```
 
-It can be sent with the provisioning component's `esp_prov.py --custom_data`
-option. To clear Wi-Fi and MQTT settings, hold the ESP's BOOT button for five
-seconds while the firmware is running.
+Omitted keys keep their current value, and an empty `host` is rejected. The
+tool for this ships with the `network_provisioning` component rather than with
+ESP-IDF, so it appears under `managed_components` after the first build:
+
+```console
+$ python managed_components/espressif__network_provisioning/tool/esp_prov/esp_prov.py \
+      --transport ble --service_name EM3378D_A1B2C3 --sec_ver 1 --pop em3378d \
+      --ssid <ssid> --passphrase <passphrase> \
+      --custom_data '{"host":"ha.fritz.box","port":1883,"username":"","password":""}'
+```
+
+### What persists, and where
+
+| | |
+|---|---|
+| Wi-Fi SSID and passphrase | `esp_wifi`'s own NVS namespace, written by the provisioning manager |
+| `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass` | NVS namespace `weather` |
+
+Nothing else survives a reboot. The forecast and the decoded sensor readings
+are held in RAM, which is why the console shows a blank forecast until Home
+Assistant republishes to the retained `em3378d/forecast` topic.
+
+### Changing the settings later
+
+There is no way to. The `custom-data` endpoint exists only while the
+provisioning manager is running, and the manager only runs when no Wi-Fi
+credentials are stored — once provisioned, the firmware deinitializes it and
+connects directly. `esp_prov.py --reprov` cannot reach a device that is no
+longer advertising.
+
+Changing the broker address therefore means a factory reset: hold the ESP's
+BOOT button for five seconds while the firmware is running, which clears both
+the Wi-Fi credentials and the `weather` namespace and reboots into
+provisioning. With the board mounted inside the console that means opening the
+case, so it is worth getting the broker right the first time. Note that OTA
+does not help here — an update preserves NVS, by design.
 
 ## MQTT
 
