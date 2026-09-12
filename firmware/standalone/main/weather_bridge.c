@@ -620,6 +620,23 @@ void weather_bridge_publish_sensors(const em3378d_sensor_upload_t *upload,
                                     reading->temperature_raw) / 1000.0);
         cJSON_AddNumberToObject(root, humidity_key, reading->humidity_pct);
     }
+    /* Raw, uninterpreted. Both bytes are decoded from the 53/30 upload and were
+     * previously dropped here, which is why neither the console's own low-battery
+     * indication nor the per-channel one reaches Home Assistant.
+     *
+     * Published as integers rather than as decoded flags on purpose. Offset 46
+     * carries two bits per channel: the low bit is presence (see
+     * em3378d_decode_sensor_upload), but the high bit is still unidentified --
+     * it is either a low-battery flag or a stale/fresh marker, and the captures
+     * support both. Offset 45 has only ever been observed as 0x01, on a console
+     * that has never had backup cells fitted, so it is not yet known whether
+     * that value means "no battery" or "mains present".
+     *
+     * Shipping a battery_low boolean now would bake in a guess, which is the
+     * same mistake that had an unused channel reporting -25 C for two days.
+     * Emit the bytes, watch them, and name them once they mean something. */
+    cJSON_AddNumberToObject(root, "wireless_status", upload->wireless_status);
+    cJSON_AddNumberToObject(root, "power_status", upload->power_status);
     cJSON_AddNumberToObject(root, "wifi_rssi_dbm", weather_bridge_rssi());
     if (barometer_valid) {
         cJSON_AddNumberToObject(root, "bmp388_temperature_c", barometer_temperature_c);
