@@ -9,12 +9,18 @@ sensor readings come back out over MQTT. Nothing leaves the LAN.
 
 Two reasons, and either alone would have been enough.
 
-**The original Wi-Fi module stopped being able to join the network.** The
+**The original Wi-Fi module could no longer be let onto the network.** The
 console shipped with a Lierda LSD4WF-2MD05106 — an M3-core serial-to-Wi-Fi
-modem from 2017, not an ESP part — and it would not associate with a current
-access point. A weather station that cannot reach its cloud shows indoor and
-outdoor temperature and nothing else: no forecast, no five-day strip, no clock
-sync. Most of the panel goes dark.
+modem from 2017, not an ESP part — whose WPA support the current FRITZ!Box will
+not accept. The module is not broken; it is obsolete, and the only way to
+readmit it would have been to relax the access point's security for the whole
+network. One weather station is not worth that, and the decision not to weaken
+the WLAN is what made a replacement necessary.
+
+Without it the panel loses most of what it displays: no forecast, no five-day
+strip, no clock sync, no wind rose. Indoor and outdoor temperature keep working,
+because those come from the console's own sensors and its 433 MHz receiver
+rather than from the network.
 
 **And the cloud was never worth depending on.** The forecast, the condition
 artwork and the time all arrived by UDP from `CONNECT.EMAXLIFE.NET:10000`, a
