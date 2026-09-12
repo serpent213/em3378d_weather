@@ -522,6 +522,71 @@ Injecting this fresh forecast caused the station to accept and display plausible
 forecast data, then immediately upload `53/30`. An older response dated the
 previous day was silently ignored.
 
+### `52/31` condition codes
+
+Byte 0 of each forecast record selects console artwork. The full range was
+mapped on 2026-09-11 by injecting chosen codes rather than waiting for weather:
+the firmware is the server, so `tools/icon_sweep.py` puts four codes on the four
+future panels per run, with each panel's high temperature set to its own code so
+a photograph carries its own labels. Eight runs covered `0x00`-`0x1f`, and a
+spread of `0x20`/`0x40`/`0x80`/`0xff` found the upper bound.
+
+Read this table as *future-panel* rendering. The large Today panel draws several
+of these codes differently and was pinned to `0x00` throughout as a control.
+
+| Code | Segments lit | Reading |
+|---|---|---|
+| `00`, `02` | sun | Sunny |
+| `01`, `03` | sun + small cloud | Mostly sunny — but see the caveat below |
+| `04`-`07` | sun + two big clouds | Mostly cloudy; `06` independently confirmed by app `weatherStatus = 28` |
+| `08`, `09` | sun + small cloud + two big clouds | heavier cloud, sun still lit |
+| `0a` | three clouds, sun off | Cloudy; matches app `weatherStatus = 26` family |
+| `0b` | two big clouds + a few drops | Patchy Rain; app `weatherStatus = 11` |
+| `0c` | drops, upper rows | rain |
+| `0d`, `0e` | drops, all rows | Heavy Rain |
+| `0f` | drops, lower rows | rain |
+| `10`, `11` | bolt + drops, all rows | Thunder Rain |
+| `12` | flakes, upper rows | snow |
+| `13` | flakes, upper and middle rows | snow |
+| `14`, `15` | flakes, all rows | Heavy Snow |
+| `16` | flakes, lower rows | snow |
+| `17`, `18` | filled blobs | Hail |
+| `19` | blobs + drops | Rain and Hail |
+| `1a` | flakes + drops | Rain and Snow |
+| `1b` | blobs + flakes | Snow and Hail |
+| `1c`-`1f` | wave segments | Foggy or Haze |
+| `20` | clouds + wind swirl | Windy |
+| `> 20` | sun + small cloud | console default for an unmapped code |
+
+All twenty conditions the W4 manual names are therefore reachable, and `0x20` is
+the last valid code: `0x40`, `0x80` and `0xff` all render the same default.
+
+The code is **not** a segment bitmap. Its low bits looked promising at first --
+bit 0 was set only on the one known rain code and bit 1 only on codes drawn
+without a sun -- but the full sweep contradicts that: `00`/`02` and `01`/`03`
+collapse across bit 1 while `0a`/`0b` differ across it, and `08`/`09` collapse
+across bit 0 while `12`/`13` differ. It is a lookup table into artwork that is
+itself built from independent segments, which is why partial bit patterns keep
+appearing without ever completing.
+
+Duplicate entries are common and are not evidence of unmapped codes: `0x02`
+renders as bare sun, which differs from the unmapped default, so it is a real
+table entry that happens to duplicate `0x00`. The same argument covers every
+other duplicate in the table.
+
+**Caveat on `01` and `03`.** These are the only codes whose artwork coincides
+with the default for unmapped values, so this method cannot distinguish "mapped
+to Mostly sunny" from "unmapped, falling through". It makes no practical
+difference -- either way the code produces sun + one cloud -- but the table size
+above is an upper bound for that reason. Rendering `0x01` on the Today panel and
+comparing it against an out-of-range code there would settle it, since that
+panel has richer artwork and is more likely to separate the two.
+
+Positional variants (`0c`/`0d`/`0f`, `12`-`16`) are distinct icons, not
+animation frames. Run 3 was photographed twice seconds apart and the same
+segments were lit in both; only the exposure differed. The future panels do not
+appear to animate at all.
+
 ### `53/30`: station sensor upload
 
 The console emitted `53/30` immediately after accepting fresh current/forecast
@@ -829,7 +894,10 @@ timer or manual injection. Remaining limitations are:
   family, plus the semantics of `02/02`, `20/00`, the `21`–`25` session replies,
   `57/00`, and `00/00`.
 - Full field layout of `52/30` offsets 21..33 and their missing-value rules.
-- Complete `52/31` condition/icon code table and the meaning of record byte 2.
+- Meaning of `52/31` record byte 2, `0xff` in every observed response. The
+  condition/icon code table itself is now mapped; see "52/31 condition codes".
+- Whether `52/31` codes `01` and `03` are real table entries or unmapped values
+  falling through to the default, which shares their artwork on the future panels.
 - Exact `53/30` `powerStatus` values and per-bit `wirelessStatus` meanings.
 - Whether a valid server may proactively send `52` responses or must first
   provoke the matching requests.

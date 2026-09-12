@@ -89,22 +89,60 @@ static uint16_t temperature_raw(double celsius)
     return em3378d_temperature_millicelsius_to_raw(millicelsius);
 }
 
+/* Home Assistant condition string -> LCD condition code.
+ *
+ * The code indexes an art table inside the console; it is not itself a segment
+ * bitmap, though the art it selects is built from independent segments. Codes
+ * 0x00-0x20 were identified by sweeping them through the four future forecast
+ * panels on 2026-09-11; anything above 0x20 falls back to the console's own
+ * default art. See protocol.md, "52/31 condition codes".
+ *
+ * The two vocabularies do not line up evenly. Home Assistant is finer-grained
+ * for wind, so several of its conditions share a code; the panel is finer for
+ * precipitation -- it distinguishes patchy from heavy rain and three snow
+ * densities, which no Home Assistant condition expresses -- so those bands are
+ * entered in the middle rather than at an edge.
+ */
+static const struct {
+    const char *condition;
+    uint8_t code;
+} CONDITION_CODES[] = {
+    {"sunny",           0x00}, /* sun alone */
+    /* No night artwork exists on this panel: the sun segment is the only way to
+     * say "clear", so a clear night reads as a sunny day. */
+    {"clear-night",     0x00},
+    {"partlycloudy",    0x04}, /* sun + 2 clouds */
+    {"cloudy",          0x0a}, /* clouds, sun segment off */
+    {"rainy",           0x0c}, /* drops, upper rows */
+    {"pouring",         0x0d}, /* drops, all rows */
+    /* The panel has no bolt without rain, so dry lightning borrows the thunder
+     * artwork. Wrong in the direction that overstates rather than hides. */
+    {"lightning",       0x10},
+    {"lightning-rainy", 0x10}, /* bolt + rain */
+    {"snowy",           0x14}, /* flakes, all rows */
+    {"snowy-rainy",     0x1a}, /* flakes + drops */
+    {"hail",            0x18}, /* filled blobs */
+    {"fog",             0x1c}, /* wave segments */
+    {"windy",           0x20}, /* clouds + wind swirl */
+    {"windy-variant",   0x20},
+    /* "exceptional" is whatever the upstream forecast could not classify, so
+     * there is nothing honest to draw. Cloudy is the least assertive icon. */
+    {"exceptional",     0x0a},
+};
+
+#define CONDITION_CODE_FALLBACK 0x0a /* Cloudy */
+
 static uint8_t condition_code(const char *condition)
 {
     if (!condition) {
-        return 0x0a;
+        return CONDITION_CODE_FALLBACK;
     }
-    if (strcmp(condition, "sunny") == 0 || strcmp(condition, "clear-night") == 0) {
-        return 0x00;
+    for (size_t i = 0; i < sizeof(CONDITION_CODES) / sizeof(CONDITION_CODES[0]); i++) {
+        if (strcmp(condition, CONDITION_CODES[i].condition) == 0) {
+            return CONDITION_CODES[i].code;
+        }
     }
-    if (strcmp(condition, "partlycloudy") == 0) {
-        return 0x08;
-    }
-    if (strcmp(condition, "rainy") == 0 || strcmp(condition, "pouring") == 0 ||
-        strcmp(condition, "lightning-rainy") == 0 || strcmp(condition, "snowy-rainy") == 0) {
-        return 0x0b;
-    }
-    return 0x0a;
+    return CONDITION_CODE_FALLBACK;
 }
 
 static bool parse_forecast(const char *data, size_t len)

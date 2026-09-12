@@ -30,6 +30,31 @@ Color segmented LCD (not a framebuffer). Fixed widgets:
 
 There is **no anemometer, rain gauge, or other mechanical sensor** on this hardware. Wind rose, 5-day strip, and the rich forecast art are **cloud-fed**. Indoor/outdoor digits work with Wi-Fi unplugged.
 
+### Forecast-panel segments
+
+Each forecast panel carries every weather segment at all times; the console
+picks which to drive. Unlit segments are **not invisible** — they ghost through
+in dim purple against the backlight, clearly enough to photograph. Reading a
+panel is therefore a judgement about brightness, not about presence, and a first
+glance at any panel looks as though sun, cloud, lightning, rain, snow and hail
+are all showing at once. This is the single thing most likely to mislead someone
+decoding the icon table from photographs.
+
+The segment groups are independently addressable:
+
+    small cloud · sun · big cloud left · big cloud right · lightning bolt
+    drop rows · flake rows · filled-blob rows · wave rows
+
+Cloud count is a two-step ladder rather than a counter: the two big clouds light
+together, and the small cloud adds a third. Fog is the wave rows, which occupy
+the same area as rain and snow — hence codes that look similar in a small
+photograph but are unrelated. Combination artwork (rain + hail, rain + snow,
+snow + hail) simply drives two precipitation groups at once.
+
+So the artwork *is* one bit per segment. The `52/31` condition byte is not that
+bitmap, though — it indexes a table of segment combinations. See protocol.md,
+"52/31 condition codes".
+
 ## Block diagram
 
 ```
