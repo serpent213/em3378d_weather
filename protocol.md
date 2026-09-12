@@ -582,6 +582,28 @@ above is an upper bound for that reason. Rendering `0x01` on the Today panel and
 comparing it against an out-of-range code there would settle it, since that
 panel has richer artwork and is more likely to separate the two.
 
+#### The large Today panel
+
+The big pictogram is driven by the **day-0 record of `52/31`**, not by `52/30`.
+Two independent observations: the sweep pinned day 0 to `0x00` and the panel
+showed a bare sun through all eight runs, and on 2026-09-12 it rendered `0x04`
+(sun + two big clouds) while current conditions were fog. There is therefore no
+separate current-condition icon on this console -- the "current conditions"
+pictogram named in hardware.md *is* today's forecast.
+
+That panel **animates**, alternating between segment groups -- observed cycling
+between the small cloud and the two big clouds while displaying `0x04`. This
+retroactively explains the earlier note that `0x08` showed "sun and two clouds"
+on Today while the future panels render it as three: that reading was a snapshot
+of one animation phase. Single photographs of the Today panel are not reliable
+evidence of a code's artwork, which is why the icon sweep used the future panels
+throughout.
+
+No current-condition code is sent at all. `em3378d_current_weather_t` has no
+such field, and no condition byte has been located among the undecoded `52/30`
+offsets 21..33. The bridge firmware accordingly ignores the top-level
+`condition` in its MQTT input and maps only the per-day values.
+
 Positional variants (`0c`/`0d`/`0f`, `12`-`16`) are distinct icons, not
 animation frames. Run 3 was photographed twice seconds apart and the same
 segments were lit in both; only the exposure differed. The future panels do not
