@@ -62,6 +62,16 @@ published. The console uploads its own sensor readings; the bridge decodes
 them and publishes them for Home Assistant to record. A BMP388 on the bridge
 board adds the barometer the console never had.
 
+That sensor is optional and can simply be left off. The firmware probes for it
+once at startup, logs that it is absent, and runs on without it; its two
+entities are then never announced to Home Assistant and its two fields never
+appear in the state topic. Nothing else depends on it -- the console has no
+barometer of its own either, reporting `ff ff` where local pressure would go,
+and the pressure on the panel is whatever Home Assistant sends, sensor or no
+sensor. What it buys you is a real local measurement to record, and the option
+of putting your own reading on the panel in place of a forecast figure. Because
+the probe runs only at boot, a sensor added later needs a restart to be seen.
+
 The console itself is not modified. The protocol was worked out from captures
 of the original traffic and is answered as the cloud answered it.
 
