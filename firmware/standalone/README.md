@@ -82,11 +82,22 @@ the retained copy as soon as it acts on one, so it cannot loop.
 
 Progress and the outcome appear on `em3378d/ota/status`.
 
-The image is fetched in 32 KiB ranged requests rather than as one stream. A
-single continuous 1.7 MB GET does not survive this Wi-Fi link: at about -88 dBm
-it aborted mid-transfer with errno 113 while the MQTT socket timed out
-underneath it. Chunking limits a stall to one chunk. It does not fix the
-underlying radio problem, which is a separate and still-open issue.
+The image is fetched in ranged requests rather than as one stream, because a
+single continuous 1.7 MB GET does not survive a weak link. At about -88 dBm it
+aborted mid-transfer with errno 113 while the MQTT socket timed out underneath
+it, three attempts running, and the board then thrashed on and off the broker
+for minutes.
+
+Signal strength is the thing that decides whether this works at all. Moving the
+console improved it from -88 dBm to -69 dBm, and the same update then completed
+in 31 seconds:
+
+    10:01:34  fetching        10:02:05  fetching 100%
+    10:01:44  fetching 30%    10:02:05  verifying
+    10:01:53  fetching 60%    10:02:06  written, restarting
+    10:02:02  fetching 90%    10:02:12  confirmed
+
+Do not mount the board behind a link it cannot be updated over.
 
 A freshly written image boots in `PENDING_VERIFY` and is confirmed only once it
 reaches the MQTT broker. An image that boots but cannot be talked to rolls back
