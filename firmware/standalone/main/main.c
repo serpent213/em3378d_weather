@@ -1,21 +1,29 @@
 /*
- * EM3378D / Lierda stand-in: UART logger + AT handshake.
+ * EM3378D bridge: the console-facing half.
  *
- * nanoESP32-C6 wiring:
+ * This file stands in for the Lierda LSD4WF-2MD05106 module on the console's
+ * UART: it answers the module's AT command set, drives the module's status
+ * pins, and once the console is in transparent mode it answers the Emax binary
+ * protocol in place of the cloud. Weather comes from, and sensor readings go
+ * to, weather_bridge.c over MQTT. Frame encoding and decoding live in
+ * lib/em3378d_protocol.c and are shared with the host tests.
+ *
+ * nanoESP32-C6 wiring (see hardware.md, "The replacement"):
  *   GPIO4  UART RX  <- console MCU TX
  *   GPIO5  UART TX  -> console MCU RX
  *   GPIO8  onboard WS2812
  *   GPIO10 nReady   (Lierda: 0 = started)
  *   GPIO11 nLink    (station input: 0 = Wi-Fi up, observed)
  *
- * Lierda/USR escape (from +++ every ~1.7s with no ACK):
- *   host +++     -> module 'a'
- *   host 'a'     -> module "+ok"  (enter AT command mode)
- *   AT+ENTM      -> "+ok"; console may continue in AT mode until AT+Z
+ * Lierda/USR escape (the console sends +++ every ~1.7 s until acknowledged):
+ *   console +++  -> module 'a'
+ *   console 'a'  -> module "+ok"  (enter AT command mode)
+ *   AT+ENTM      -> "+ok"; the console may continue in AT mode until AT+Z
  *
- * Console UART stays on USB-Serial/JTAG. Station traffic is UART1 @ 9600 8N1.
- *
- * Every RX/TX/AT/pin/state event is kept in a RAM ring. USB console commands:
+ * Station traffic is UART1 at 9600 8N1. ESP_LOG output goes to UART0 and is
+ * mirrored to USB Serial/JTAG. With CONFIG_EM3378D_USB_CONSOLE every
+ * RX/TX/AT/pin/state event is also kept in a RAM ring, and the USB port accepts
+ * two commands:
  *   dump
  *   tx aa 3c ... 3e
  */
@@ -41,7 +49,7 @@
 #include "led_strip.h"
 #include "weather_bridge.h"
 
-static const char *TAG = "mcu_uart";
+static const char *TAG = "console";
 
 #define MCU_UART            UART_NUM_1
 #define MCU_UART_RX         GPIO_NUM_4
@@ -102,12 +110,18 @@ static bool s_wifi_connected;
 
 static void mcu_write(const void *data, size_t len);
 
-/* Station identity toward MCU / Emax: original Lierda STA MAC. */
-#define LIERDA_MAC_STR "009569EA21BA"
-
+/* The module's station MAC, as the console asks for it with AT+WSMAC. The
+ * original module's MAC was only ever needed for the cloud, which keyed its
+ * replies to it (protocol.md, "Cloud location selection"); with the cloud out
+ * of the picture the ESP's own MAC serves. Whether the console repeats this
+ * value in its binary frames or has the identity stored is not known, and does
+ * not matter here: every reply copies the identity from the request. */
 static void format_sta_mac(char *out, size_t out_sz)
 {
-    snprintf(out, out_sz, "%s", LIERDA_MAC_STR);
+    uint8_t mac[6] = {0};
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    snprintf(out, out_sz, "%02X%02X%02X%02X%02X%02X",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 }
 
 static uint32_t now_ms(void)
@@ -159,6 +173,7 @@ static void ramlog_addf(uint8_t kind, const char *fmt, ...)
     ramlog_add(kind, buf, (size_t)((n < (int)sizeof(buf)) ? n : (int)sizeof(buf) - 1));
 }
 
+#if CONFIG_EM3378D_USB_CONSOLE
 static const char *rl_kind_name(uint8_t kind)
 {
     switch (kind) {
@@ -268,12 +283,15 @@ static void ramlog_maybe_autodump(void)
     }
 }
 
+#endif
+
 static void ramlog_init(void)
 {
     s_log_mu = xSemaphoreCreateMutex();
     ramlog_addf(RL_NOTE, "ramlog start slots=%d payload=%d", RAMLOG_SLOTS, RAMLOG_PAYLOAD);
 }
 
+#if CONFIG_EM3378D_USB_CONSOLE
 static int hex_nibble(uint8_t c)
 {
     if (c >= '0' && c <= '9') {
@@ -334,7 +352,9 @@ static void usb_handle_line(char *line)
     ramlog_addf(RL_NOTE, "USB inject %u B", (unsigned)len);
     mcu_write(data, len);
 }
+#endif
 
+#if CONFIG_EM3378D_USB_CONSOLE
 static void usb_dump_task(void *arg)
 {
     (void)arg;
@@ -375,6 +395,7 @@ static void usb_dump_task(void *arg)
         }
     }
 }
+#endif
 
 /* Set while an OTA owns the LED, so console traffic cannot overwrite the phase
  * colour with its activity flicker. */
@@ -574,10 +595,12 @@ static void handle_at_line(char *line)
         s_last_response_len = 0;
         gpio_set_level(PIN_NREADY, 1);
         nlink_set(false);
-        ramlog_addf(RL_PIN, "nReady=1 nLink=0 (AT+Z reset)");
+        ramlog_addf(RL_PIN, "nReady=1 nLink=1 (AT+Z reset)");
         vTaskDelay(pdMS_TO_TICKS(80));
         lierda_pins_module_up();
-        nlink_set(s_wifi_connected);
+        if (s_wifi_connected) {
+            lierda_pins_associated();
+        }
         enter_data();
         return;
     }
@@ -605,7 +628,16 @@ static void handle_at_line(char *line)
         return;
     }
     if (strcmp(up, "AT+WANN") == 0) {
-        mcu_write_str("+ok=DHCP,192.168.213.80,255.255.255.0,192.168.213.1\r\n\r\n");
+        char ip[16];
+        char netmask[16];
+        char gateway[16];
+        char buf[80];
+        if (weather_bridge_ip_info(ip, netmask, gateway, sizeof(ip))) {
+            snprintf(buf, sizeof(buf), "+ok=DHCP,%s,%s,%s\r\n\r\n", ip, netmask, gateway);
+        } else {
+            snprintf(buf, sizeof(buf), "+ok=DHCP,0.0.0.0,0.0.0.0,0.0.0.0\r\n\r\n");
+        }
+        mcu_write_str(buf);
         return;
     }
     if (strcmp(up, "AT+MAC") == 0 || strcmp(up, "AT+WSMAC") == 0) {
@@ -629,7 +661,13 @@ static void handle_at_line(char *line)
         return;
     }
     if (strcmp(up, "AT+WSSSID") == 0) {
-        mcu_write_str("+ok=MYNET\r\n\r\n");
+        char ssid[33];
+        char buf[48];
+        if (!weather_bridge_ssid(ssid, sizeof(ssid))) {
+            snprintf(ssid, sizeof(ssid), "none");
+        }
+        snprintf(buf, sizeof(buf), "+ok=%s\r\n\r\n", ssid);
+        mcu_write_str(buf);
         return;
     }
 
@@ -971,8 +1009,7 @@ static void uart_logger_task(void *arg)
 void app_main(void)
 {
     ramlog_init();
-    ESP_LOGI(TAG, "EM3378D UART logger + AT handshake + ramlog");
-    ESP_LOGI(TAG, "USB-JTAG commands: dump | tx <hex bytes>");
+    ESP_LOGI(TAG, "EM3378D bridge");
     led_init();
     led_set(16, 16, 16);
     lierda_pins_init();
@@ -981,7 +1018,10 @@ void app_main(void)
     bmp388_init(&s_bmp388);
     weather_bridge_start(s_bmp388.present, wifi_link_changed, led_override);
 
+#if CONFIG_EM3378D_USB_CONSOLE
+    ESP_LOGI(TAG, "USB-JTAG commands: dump | tx <hex bytes>");
     xTaskCreate(usb_dump_task, "usb_dump", 8192, NULL, 4, NULL);
+#endif
 
     xTaskCreate(uart_logger_task, "mcu_uart", 6144, NULL, 10, NULL);
 }

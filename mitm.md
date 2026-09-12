@@ -49,6 +49,15 @@ The host sends `@ONLINE 1` after opening its UDP socket. This drives `nLink`
 low, matching the original module's linked state on this console. A clean proxy
 shutdown sends `@ONLINE 0`.
 
-No Python packages are required. On `vnix86`, only the USB serial device must
-be passed into the container; ESP-IDF is not needed because the board is
-flashed before it is moved.
+No Python packages are required beyond the standard library, so the proxy can
+run on any host with the USB serial device; ESP-IDF is only needed to flash the
+board.
+
+The firmware answers `AT+WSMAC` with the original module's MAC, hardcoded as
+`LIERDA_MAC_STR` in `main.c`, because the cloud keys its replies to it. Set it
+to the MAC on your own module's sticker before flashing.
+
+Three recordings from the first evening are kept in `captures/`: a smoke test,
+a cold start, and a cold start with a USB re-enumeration in the middle. The
+long capture that most of the statistics in protocol.md come from was not
+kept.

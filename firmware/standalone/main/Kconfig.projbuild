@@ -1,0 +1,12 @@
+menu "EM3378D bridge"
+
+    config EM3378D_USB_CONSOLE
+        bool "USB Serial/JTAG debug console"
+        default y
+        help
+            Accept "dump" and "tx <hex bytes>" on the USB Serial/JTAG port,
+            print a summary of the event ring every ten seconds, and dump the
+            ring after a burst of traffic goes quiet. Useful while bringing a
+            console up; noise once the board is mounted.
+
+endmenu

@@ -1,8 +1,9 @@
 # EM3378D / FanJu color weather station — hardware notes
 
-Findings only. No modification plans.
+Findings about the console as shipped, then the wiring of the replacement at
+the end.
 
-Identified from the unit in hand, board photos (`photos/mainboard.jpg`, `photos/mainboard_back.jpg`, `photos/display_test.jpg`), the Lierda module manuals in `lierda_lsd4wf-2md05106/`, and a live session on the module’s AP (`LivingSmart` / `11.11.11.254`).
+Identified from the unit in hand, board photos (`photos/mainboard.jpg`, `photos/mainboard_back.jpg`, `photos/display_test.jpg`, and the FCC internal photos of the W4 sibling in `photos/emax_w4_internals.pdf`), the Lierda module manuals in `lierda_lsd4wf-2md05106/`, and a live session on the module’s AP (`LivingSmart` / `11.11.11.254`).
 
 ## Identity
 
@@ -160,7 +161,7 @@ Live **pipe** settings (AP session):
 | Server | **`CONNECT.EMAXLIFE.NET`** |
 | TCP timeout field | 300 (unused in UDP) |
 | Wi-Fi mode when inspected | AP, SSID `LivingSmart` |
-| Stored STA SSID | `MYNET` (WPA2-PSK). Cipher **saved as TKIP**; UI also offers **AES**. |
+| Stored STA SSID | the household SSID (WPA2-PSK). Cipher **saved as TKIP**; UI also offers **AES**. |
 | STA IPv4 | DHCP (was `0.0.0.0` in AP mode) |
 | DNS default in the form | `114.114.114.114` |
 
@@ -190,6 +191,32 @@ In AP mode the module does not appear to open a data port; only HTTP/80 was open
 ## Power
 
 Console: wall adapter and/or batteries; product line often includes a USB charge port (5 V present on some revisions). Outdoor probe: 2×AA. Wi-Fi module is 3.3 V from the main board (`EC1` nearby).
+
+## The replacement
+
+The Lierda module comes off with hot air. Its footprint (`WIFI MODEL`) stays
+empty; the bridge board is wired to five of its pads and to a 5 V pick-off, and
+sits in the free space of the case. `photos/esp32_connection.jpg` shows the
+pads labelled, `photos/esp_mounted_with_bmp.jpg` the finished install.
+
+| Console | nanoESP32-C6 | Note |
+|---|---|---|
+| module pad `UART RXD` (console TX) | GPIO4 | 9600 8N1, 3.3 V logic |
+| module pad `UART TXD` (console RX) | GPIO5 | |
+| module pad `nReady` | GPIO10 | driven low once the firmware is up |
+| module pad `nLink` | GPIO11 | driven low when Wi-Fi is up; makes the icon solid |
+| module pad `GND` | GND | |
+| `EC6` positive terminal, 5 V | `5V` | the board regulates its own 3.3 V; the module's 3.3 V pad is left unused |
+
+The pad names are the Lierda manual's; the photo shows which five of the
+footprint's pads they are on this board.
+
+The BMP388 is a CJMCU-388 breakout on the ESP's 3.3 V, with SDA on GPIO6 and
+SCL on GPIO7. The firmware finds it at `0x76` or `0x77`, or runs without it.
+
+The ESP's own USB-C port remains reachable with the case open, which is how the
+board was flashed and provisioned; afterwards updates go over MQTT
+([firmware.md](firmware.md), "OTA").
 
 ## Open questions
 

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Emit an em3378d/forecast payload that puts raw LCD condition codes on the panel.
 
-Five of the twenty conditions the W4 manual names are decoded (protocol.md,
-"52/31: five-day forecast"); the rest are unknown because they need weather that
-does not arrive on demand. Since the firmware is the server, they can be asked
-for directly instead: `condition_code` overrides the mapped value, so a run puts
-four chosen codes on the four future panels.
+This is the tool that mapped the console's condition-code table (protocol.md,
+"52/31 condition codes"). Waiting for weather would have decoded a handful of
+the twenty conditions the W4 manual names; since the firmware is the server,
+the codes can be asked for directly instead: `condition_code` overrides the
+mapped value, so a run puts four chosen codes on the four future panels. Kept
+because the same trick answers any future question about the panel.
 
 The Today panel is excluded deliberately. It animates and renders the same code
 differently from the smaller future panels, so it is pinned to 0x00 across every

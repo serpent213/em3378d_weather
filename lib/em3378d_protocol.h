@@ -61,7 +61,16 @@ typedef struct {
     uint8_t humidity_pct;
 } em3378d_sensor_reading_t;
 
+/* The console's own age counter for a remote channel, from the wirelessStatus
+ * byte of the sensor upload. Indoor is wired and is always LIVE. */
+typedef enum {
+    EM3378D_CHANNEL_LIVE = 0,  /* a reading was received within the last hour */
+    EM3378D_CHANNEL_HELD,      /* nothing heard for an hour; old value still shown */
+    EM3378D_CHANNEL_EXPIRED,   /* nothing heard for two hours; block is 0xff */
+} em3378d_channel_age_t;
+
 typedef struct {
+    em3378d_channel_age_t age;
     em3378d_sensor_reading_t readings[EM3378D_SENSOR_READINGS];
 } em3378d_sensor_block_t;
 
@@ -70,6 +79,7 @@ typedef struct {
     uint8_t weather_refresh_status;
     em3378d_sensor_block_t sources[EM3378D_SENSOR_SOURCES];
     uint8_t power_status;
+    bool backup_battery_low;   /* power_status bit 0: console AA cells absent or flat */
     uint8_t wireless_status;
     bool pressure_available;
     uint16_t pressure_hpa;
@@ -78,6 +88,7 @@ typedef struct {
 } em3378d_sensor_upload_t;
 
 bool em3378d_frame_valid(const uint8_t *frame, size_t len);
+em3378d_channel_age_t em3378d_channel_age(uint8_t wireless_status, size_t source);
 em3378d_request_kind_t em3378d_classify_request(const uint8_t *frame, size_t len);
 
 int32_t em3378d_temperature_raw_to_millicelsius(uint16_t raw);

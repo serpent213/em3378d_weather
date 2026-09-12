@@ -285,16 +285,20 @@ size_t em3378d_encode_forecast(const uint8_t *request, size_t request_len,
 }
 
 /* Indoor is the console's own wired sensor and carries no wirelessStatus bits.
- * The three remote channels occupy bit pairs 0..1, 2..3 and 4..5 of offset 46;
- * a live channel clears at least one bit of its pair, so 0b11 is the only
- * absent state. See protocol.md, "53/30: station sensor upload". */
-static bool sensor_source_rf_present(uint8_t wireless_status, size_t source)
+ * The three remote channels occupy bit pairs 0..1, 2..3 and 4..5 of offset 46.
+ * Each pair is a two-stage age counter: 00 heard within the hour, 10 held for
+ * an hour, 11 expired after two. See protocol.md, "53/30: station sensor
+ * upload". */
+em3378d_channel_age_t em3378d_channel_age(uint8_t wireless_status, size_t source)
 {
-    if (source == 0) {
-        return true;
+    if (source == 0 || source >= EM3378D_SENSOR_SOURCES) {
+        return EM3378D_CHANNEL_LIVE;
     }
     const unsigned pair = (wireless_status >> (2u * (unsigned)(source - 1))) & 0x3u;
-    return pair != 0x3u;
+    if (pair == 0x3u) {
+        return EM3378D_CHANNEL_EXPIRED;
+    }
+    return (pair & 0x2u) ? EM3378D_CHANNEL_HELD : EM3378D_CHANNEL_LIVE;
 }
 
 bool em3378d_decode_sensor_upload(const uint8_t *frame, size_t len,
@@ -327,7 +331,9 @@ bool em3378d_decode_sensor_upload(const uint8_t *frame, size_t len,
 
     for (size_t source = 0; source < EM3378D_SENSOR_SOURCES; source++) {
         const uint8_t *block = payload + 9 + source * 9;
-        const bool rf_present = sensor_source_rf_present(wireless_status, source);
+        const em3378d_channel_age_t age = em3378d_channel_age(wireless_status, source);
+        const bool rf_present = age != EM3378D_CHANNEL_EXPIRED;
+        upload->sources[source].age = age;
         for (size_t reading = 0; reading < EM3378D_SENSOR_READINGS; reading++) {
             const uint8_t *raw = block + reading * 3;
             em3378d_sensor_reading_t *decoded = &upload->sources[source].readings[reading];
@@ -347,6 +353,7 @@ bool em3378d_decode_sensor_upload(const uint8_t *frame, size_t len,
     }
 
     upload->power_status = payload[45];
+    upload->backup_battery_low = (payload[45] & 0x01u) != 0;
     upload->wireless_status = wireless_status;
     upload->pressure_available = payload[47] != 0xff || payload[48] != 0xff;
     upload->pressure_hpa = read_le16(payload + 47);

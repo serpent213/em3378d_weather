@@ -36,6 +36,10 @@
 #define USB_LINE_MAX   (FRAME_MAX * 2 + 64)
 #define IDLE_FLUSH_MS  50
 
+/* The original module's station MAC, as printed on its sticker. The Emax cloud
+ * keys its replies to this value (protocol.md, "Cloud location selection"), so
+ * the capture rig must present the MAC of the module it replaces. Set it to
+ * your own unit's before flashing. */
 #define LIERDA_MAC_STR "009569EA21BA"
 
 typedef enum {
@@ -221,7 +225,7 @@ static void handle_at_line(char *line)
     } else if (strcmp(command, "AT+WSLQ") == 0 || strcmp(command, "AT+WSLQ?") == 0) {
         mcu_write_str("+ok=100\r\n\r\n");
     } else if (strcmp(command, "AT+WANN") == 0) {
-        mcu_write_str("+ok=DHCP,192.168.213.80,255.255.255.0,192.168.213.1\r\n\r\n");
+        mcu_write_str("+ok=DHCP,192.168.1.80,255.255.255.0,192.168.1.1\r\n\r\n");
     } else if (strcmp(command, "AT+MAC") == 0 || strcmp(command, "AT+WSMAC") == 0) {
         mcu_write_str("+ok=" LIERDA_MAC_STR "\r\n\r\n");
     } else if (strcmp(command, "AT+VER") == 0) {
@@ -231,7 +235,7 @@ static void handle_at_line(char *line)
     } else if (strcmp(command, "AT+UART") == 0) {
         mcu_write_str("+ok=9600,8,1,NONE,NFC\r\n\r\n");
     } else if (strcmp(command, "AT+WSSSID") == 0) {
-        mcu_write_str("+ok=MYNET\r\n\r\n");
+        mcu_write_str("+ok=WLAN\r\n\r\n");
     } else {
         mcu_write_str("+ok\r\n\r\n");
     }

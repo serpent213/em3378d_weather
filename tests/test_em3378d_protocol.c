@@ -229,7 +229,12 @@ static void test_sensor_upload_decoder(void)
     assert(!upload.sources[2].readings[0].available);
     assert(!upload.sources[3].readings[0].available);
     assert(upload.power_status == 0x01);
+    assert(upload.backup_battery_low);
     assert(upload.wireless_status == 0xfc);
+    assert(upload.sources[0].age == EM3378D_CHANNEL_LIVE);
+    assert(upload.sources[1].age == EM3378D_CHANNEL_LIVE);
+    assert(upload.sources[2].age == EM3378D_CHANNEL_EXPIRED);
+    assert(upload.sources[3].age == EM3378D_CHANNEL_EXPIRED);
     assert(!upload.pressure_available);
     assert(!upload.local_forecast_available);
 }
@@ -319,6 +324,42 @@ static void test_sensor_gate(void)
     assert(!upload.sources[1].readings[0].available);
 }
 
+static void test_channel_age(void)
+{
+    /* Values from the 2026-08-14 capture: fe/fc channel 1 only, fb/f3 channel
+     * 2 only, cf channel 3 only, ce/cc channels 1 and 3. */
+    assert(em3378d_channel_age(0xff, 1) == EM3378D_CHANNEL_EXPIRED);
+    assert(em3378d_channel_age(0xfe, 1) == EM3378D_CHANNEL_HELD);
+    assert(em3378d_channel_age(0xfc, 1) == EM3378D_CHANNEL_LIVE);
+    assert(em3378d_channel_age(0xfb, 2) == EM3378D_CHANNEL_HELD);
+    assert(em3378d_channel_age(0xf3, 2) == EM3378D_CHANNEL_LIVE);
+    assert(em3378d_channel_age(0xcf, 3) == EM3378D_CHANNEL_LIVE);
+    assert(em3378d_channel_age(0xcf, 1) == EM3378D_CHANNEL_EXPIRED);
+    assert(em3378d_channel_age(0xce, 1) == EM3378D_CHANNEL_HELD);
+    assert(em3378d_channel_age(0xce, 3) == EM3378D_CHANNEL_LIVE);
+    /* Indoor is wired and never ages. */
+    assert(em3378d_channel_age(0xff, 0) == EM3378D_CHANNEL_LIVE);
+
+    /* A held channel still carries its last reading, and the decoder must
+     * keep publishing it: the console does the same on its LCD. */
+    uint8_t frame[sizeof(SENSOR_UPLOAD)];
+    em3378d_sensor_upload_t upload;
+    memcpy(frame, SENSOR_UPLOAD, sizeof(frame));
+    frame[UPLOAD_WIRELESS_STATUS] = 0xfe;
+    reseal_upload(frame, sizeof(frame));
+    assert(em3378d_decode_sensor_upload(frame, sizeof(frame), &upload));
+    assert(upload.sources[1].age == EM3378D_CHANNEL_HELD);
+    assert(upload.sources[1].readings[0].available);
+
+    /* powerStatus 0x02: cells fitted and healthy, bit 1 set (meaning unknown). */
+    memcpy(frame, SENSOR_UPLOAD, sizeof(frame));
+    frame[16 + 45] = 0x02;
+    reseal_upload(frame, sizeof(frame));
+    assert(em3378d_decode_sensor_upload(frame, sizeof(frame), &upload));
+    assert(!upload.backup_battery_low);
+    assert(upload.power_status == 0x02);
+}
+
 int main(void)
 {
     test_validation_and_classification();
@@ -326,6 +367,7 @@ int main(void)
     test_temperature_conversion();
     test_sensor_upload_decoder();
     test_sensor_gate();
+    test_channel_age();
     puts("em3378d protocol tests passed");
     return 0;
 }

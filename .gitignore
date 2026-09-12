@@ -20,5 +20,4 @@ firmware/mitm/sdkconfig.old
 firmware/mitm/dependencies.lock
 firmware/mitm/managed_components/
 
-# MITM captures
-captures/
+build/

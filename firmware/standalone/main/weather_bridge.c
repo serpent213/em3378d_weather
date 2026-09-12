@@ -8,6 +8,7 @@
 
 #include "cJSON.h"
 #include "driver/gpio.h"
+#include "esp_app_desc.h"
 #include "esp_event.h"
 #include "esp_http_client.h"
 #include "esp_https_ota.h"
@@ -29,6 +30,9 @@
 
 #define MQTT_HOST_DEFAULT "ha.fritz.box"
 #define MQTT_PORT_DEFAULT 1883
+#define NTP_HOST_DEFAULT "pool.ntp.org"
+/* POSIX TZ string; the console is told local time. */
+#define TZ_DEFAULT "CET-1CEST,M3.5.0,M10.5.0/3"
 #define MQTT_FORECAST_TOPIC "em3378d/forecast"
 #define MQTT_STATE_TOPIC "em3378d/state"
 #define MQTT_STATUS_TOPIC "em3378d/status"
@@ -37,15 +41,18 @@
 #define PROVISIONING_POP "em3378d"
 #define RESET_BUTTON GPIO_NUM_9
 
+/* Everything that survives a reboot, NVS namespace "weather". */
 typedef struct {
     char host[64];
     uint16_t port;
     char username[33];
     char password[65];
-} mqtt_settings_t;
+    char ntp_host[64];
+    char tz[64];
+} bridge_settings_t;
 
 static const char *TAG = "weather_bridge";
-static mqtt_settings_t s_settings;
+static bridge_settings_t s_settings;
 static SemaphoreHandle_t s_weather_mutex;
 static em3378d_current_weather_t s_current;
 static em3378d_forecast_t s_forecast;
@@ -54,6 +61,7 @@ static bool s_provisioning;
 static bool s_barometer_present;
 static bool s_mqtt_connected;
 static esp_mqtt_client_handle_t s_mqtt;
+static esp_netif_t *s_netif;
 static weather_bridge_link_callback_t s_link_callback;
 
 static bool json_number(const cJSON *object, const char *name, double *value)
@@ -199,13 +207,12 @@ static bool parse_forecast(const char *data, size_t len)
                 json_number(day, "low_temperature_c", &low);
         if (valid) {
             forecast.days[i].condition_code = condition_code(condition->valuestring);
-            /* Optional raw override. The LCD's condition table is only five
-             * codes decoded out of twenty named conditions (protocol.md,
-             * "Remaining unknowns"), and mapping it means putting codes on the
-             * panel that no Home Assistant condition string reaches. The key is
-             * absent from every message Home Assistant publishes, so the normal
-             * path is untouched; `condition` stays required so a malformed
-             * sweep payload still fails the same validation as any other. */
+            /* Optional raw override, used by tools/icon_sweep.py to put chosen
+             * codes on the panel; this is how the condition table was mapped.
+             * The key is absent from every message Home Assistant publishes,
+             * so the normal path is untouched; `condition` stays required so a
+             * malformed sweep payload still fails the same validation as any
+             * other. */
             double raw_code;
             if (json_number(day, "condition_code", &raw_code) &&
                 raw_code >= 0.0 && raw_code <= 255.0) {
@@ -234,6 +241,8 @@ static void load_settings(void)
     s_settings.port = MQTT_PORT_DEFAULT;
     s_settings.username[0] = '\0';
     s_settings.password[0] = '\0';
+    snprintf(s_settings.ntp_host, sizeof(s_settings.ntp_host), "%s", NTP_HOST_DEFAULT);
+    snprintf(s_settings.tz, sizeof(s_settings.tz), "%s", TZ_DEFAULT);
 
     nvs_handle_t nvs;
     if (nvs_open("weather", NVS_READONLY, &nvs) != ESP_OK) {
@@ -249,10 +258,14 @@ static void load_settings(void)
     nvs_get_str(nvs, "mqtt_user", s_settings.username, &length);
     length = sizeof(s_settings.password);
     nvs_get_str(nvs, "mqtt_pass", s_settings.password, &length);
+    length = sizeof(s_settings.ntp_host);
+    nvs_get_str(nvs, "ntp_host", s_settings.ntp_host, &length);
+    length = sizeof(s_settings.tz);
+    nvs_get_str(nvs, "tz", s_settings.tz, &length);
     nvs_close(nvs);
 }
 
-static esp_err_t save_settings(const mqtt_settings_t *settings)
+static esp_err_t save_settings(const bridge_settings_t *settings)
 {
     nvs_handle_t nvs = 0;
     esp_err_t err = nvs_open("weather", NVS_READWRITE, &nvs);
@@ -260,6 +273,8 @@ static esp_err_t save_settings(const mqtt_settings_t *settings)
     if (err == ESP_OK) err = nvs_set_u16(nvs, "mqtt_port", settings->port);
     if (err == ESP_OK) err = nvs_set_str(nvs, "mqtt_user", settings->username);
     if (err == ESP_OK) err = nvs_set_str(nvs, "mqtt_pass", settings->password);
+    if (err == ESP_OK) err = nvs_set_str(nvs, "ntp_host", settings->ntp_host);
+    if (err == ESP_OK) err = nvs_set_str(nvs, "tz", settings->tz);
     if (err == ESP_OK) err = nvs_commit(nvs);
     if (nvs) nvs_close(nvs);
     return err;
@@ -279,6 +294,9 @@ static bool copy_json_string(const cJSON *root, const char *name,
     return true;
 }
 
+/* The "custom-data" provisioning endpoint. Takes any subset of
+ * {"host","port","username","password","ntp","tz"}; omitted keys keep their
+ * current value. */
 static esp_err_t mqtt_provisioning_handler(uint32_t session_id, const uint8_t *input,
                                            ssize_t input_len, uint8_t **output,
                                            ssize_t *output_len, void *context)
@@ -286,17 +304,19 @@ static esp_err_t mqtt_provisioning_handler(uint32_t session_id, const uint8_t *i
     (void)session_id;
     (void)context;
     cJSON *root = cJSON_ParseWithLength((const char *)input, (size_t)input_len);
-    mqtt_settings_t candidate = s_settings;
+    bridge_settings_t candidate = s_settings;
     bool valid = root && copy_json_string(root, "host", candidate.host, sizeof(candidate.host)) &&
                  copy_json_string(root, "username", candidate.username, sizeof(candidate.username)) &&
-                 copy_json_string(root, "password", candidate.password, sizeof(candidate.password));
+                 copy_json_string(root, "password", candidate.password, sizeof(candidate.password)) &&
+                 copy_json_string(root, "ntp", candidate.ntp_host, sizeof(candidate.ntp_host)) &&
+                 copy_json_string(root, "tz", candidate.tz, sizeof(candidate.tz));
     const cJSON *port = root ? cJSON_GetObjectItemCaseSensitive(root, "port") : NULL;
     if (port && (!cJSON_IsNumber(port) || port->valuedouble < 1 || port->valuedouble > 65535)) {
         valid = false;
     } else if (port) {
         candidate.port = (uint16_t)port->valueint;
     }
-    if (candidate.host[0] == '\0') {
+    if (candidate.host[0] == '\0' || candidate.ntp_host[0] == '\0' || candidate.tz[0] == '\0') {
         valid = false;
     }
 
@@ -316,11 +336,19 @@ static esp_err_t mqtt_provisioning_handler(uint32_t session_id, const uint8_t *i
     return ESP_OK;
 }
 
-static void publish_discovery_sensor(const char *id, const char *name, const char *key,
+/* One MQTT discovery document. `component` is "sensor" or "binary_sensor".
+ *
+ * Every entity reads its value out of the em3378d/state JSON with a template
+ * on `key`. A key that is JSON null renders as "None", which Home Assistant's
+ * MQTT platform maps to unknown -- that is how a channel that stops being
+ * heard disappears instead of freezing at its last reading. Booleans render as
+ * "True"/"False", hence the payload_on/payload_off pair on binary sensors. */
+static void publish_discovery_entity(const char *component, const char *id,
+                                     const char *name, const char *key,
                                      const char *unit, const char *device_class)
 {
     char topic[128];
-    snprintf(topic, sizeof(topic), "homeassistant/sensor/em3378d/%s/config", id);
+    snprintf(topic, sizeof(topic), "homeassistant/%s/em3378d/%s/config", component, id);
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "name", name);
     cJSON_AddStringToObject(root, "unique_id", id);
@@ -329,7 +357,12 @@ static void publish_discovery_sensor(const char *id, const char *name, const cha
     char value_template[96];
     snprintf(value_template, sizeof(value_template), "{{ value_json.%s }}", key);
     cJSON_AddStringToObject(root, "value_template", value_template);
-    cJSON_AddStringToObject(root, "state_class", "measurement");
+    if (strcmp(component, "binary_sensor") == 0) {
+        cJSON_AddStringToObject(root, "payload_on", "True");
+        cJSON_AddStringToObject(root, "payload_off", "False");
+    } else {
+        cJSON_AddStringToObject(root, "state_class", "measurement");
+    }
     if (unit) cJSON_AddStringToObject(root, "unit_of_measurement", unit);
     if (device_class) cJSON_AddStringToObject(root, "device_class", device_class);
     cJSON *device = cJSON_AddObjectToObject(root, "device");
@@ -344,6 +377,12 @@ static void publish_discovery_sensor(const char *id, const char *name, const cha
         free(payload);
     }
     cJSON_Delete(root);
+}
+
+static void publish_discovery_sensor(const char *id, const char *name, const char *key,
+                                     const char *unit, const char *device_class)
+{
+    publish_discovery_entity("sensor", id, name, key, unit, device_class);
 }
 
 static void publish_discovery(void)
@@ -364,7 +403,15 @@ static void publish_discovery(void)
         snprintf(name, sizeof(name), "Channel %u humidity", i);
         snprintf(key, sizeof(key), "channel_%u_humidity_pct", i);
         publish_discovery_sensor(id, name, key, "%", "humidity");
+        /* The console's own early warning: it has not heard the sensor for an
+         * hour and will drop the reading after another. */
+        snprintf(id, sizeof(id), "em3378d_channel_%u_stale", i);
+        snprintf(name, sizeof(name), "Channel %u signal lost", i);
+        snprintf(key, sizeof(key), "channel_%u_stale", i);
+        publish_discovery_entity("binary_sensor", id, name, key, NULL, "problem");
     }
+    publish_discovery_entity("binary_sensor", "em3378d_backup_battery_low",
+                             "Backup battery low", "backup_battery_low", NULL, "battery");
     publish_discovery_sensor("em3378d_wifi_rssi", "Wi-Fi signal strength",
                              "wifi_rssi_dbm", "dBm", "signal_strength");
     if (s_barometer_present) {
@@ -466,6 +513,20 @@ static void ota_task(void *argument)
         goto failed;
     }
 
+    /* Anyone who can publish to em3378d/ota can hand this board an image. The
+     * app descriptor at least rejects an ESP-IDF project that is not this one;
+     * it is not a signature. The name is matched by prefix so a rename of the
+     * CMake project does not strand boards running the previous name. */
+    esp_app_desc_t incoming;
+    err = esp_https_ota_get_img_desc(handle, &incoming);
+    if (err != ESP_OK || strncmp(incoming.project_name, "em3378d", 7) != 0) {
+        ESP_LOGE(TAG, "OTA image rejected: project \"%.32s\"", incoming.project_name);
+        esp_https_ota_abort(handle);
+        err = ESP_ERR_INVALID_VERSION;
+        goto failed;
+    }
+    ESP_LOGI(TAG, "OTA image %s %s", incoming.project_name, incoming.version);
+
     int total = esp_https_ota_get_image_size(handle);
     int last_percent = -1;
     bool tick = false;
@@ -532,18 +593,20 @@ static void ota_command(const char *data, int len)
         ESP_LOGW(TAG, "OTA already in progress, command ignored");
         return;
     }
-    /* Clear any retained copy immediately. A retained image URL would restart
-     * the update on every boot, and the reboot at the end of a successful one
-     * would make that a loop. The zero-length publish arrives back here and is
-     * dropped by the length check below. */
-    esp_mqtt_client_publish(s_mqtt, MQTT_OTA_TOPIC, "", 0, 1, 1);
-
     while (len > 0 && isspace((unsigned char)data[len - 1])) {
         len--;
     }
     if (len <= 0) {
+        /* Our own retained-clear coming back, or someone else clearing the
+         * topic. Nothing to do -- and in particular nothing to publish, or the
+         * broker would echo that back here and the two of us would clear the
+         * topic at each other indefinitely. */
         return;
     }
+    /* Clear the retained copy before acting on it. A retained image URL would
+     * restart the update on every boot, and the reboot at the end of a
+     * successful one would make that a loop. */
+    esp_mqtt_client_publish(s_mqtt, MQTT_OTA_TOPIC, "", 0, 1, 1);
     if ((size_t)len >= sizeof(s_ota_url)) {
         ESP_LOGW(TAG, "OTA url too long (%d bytes)", len);
         ota_status("url too long");
@@ -718,14 +781,16 @@ void weather_bridge_start(bool barometer_present,
                                                network_event_handler, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
                                                network_event_handler, NULL));
-    esp_netif_create_default_wifi_sta();
+    s_netif = esp_netif_create_default_wifi_sta();
     wifi_init_config_t wifi_config = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&wifi_config));
 
-    esp_sntp_config_t sntp_config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    /* lwIP keeps the server pointer rather than a copy; s_settings is static. */
+    esp_sntp_config_t sntp_config = ESP_NETIF_SNTP_DEFAULT_CONFIG(s_settings.ntp_host);
     ESP_ERROR_CHECK(esp_netif_sntp_init(&sntp_config));
-    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+    setenv("TZ", s_settings.tz, 1);
     tzset();
+    ESP_LOGI(TAG, "NTP %s, TZ %s", s_settings.ntp_host, s_settings.tz);
 
     network_prov_mgr_config_t provisioning_config = {
         .scheme = network_prov_scheme_ble,
@@ -805,12 +870,11 @@ void weather_bridge_publish_sensors(const em3378d_sensor_upload_t *upload,
     }
     cJSON *root = cJSON_CreateObject();
     for (size_t source = 0; source < EM3378D_SENSOR_SOURCES; source++) {
-        const em3378d_sensor_reading_t *reading = &upload->sources[source].readings[0];
-        if (!reading->available) {
-            continue;
-        }
+        const em3378d_sensor_block_t *block = &upload->sources[source];
+        const em3378d_sensor_reading_t *reading = &block->readings[0];
         char temperature_key[48];
         char humidity_key[48];
+        char stale_key[48];
         if (source == 0) {
             snprintf(temperature_key, sizeof(temperature_key), "indoor_temperature_c");
             snprintf(humidity_key, sizeof(humidity_key), "indoor_humidity_pct");
@@ -819,27 +883,35 @@ void weather_bridge_publish_sensors(const em3378d_sensor_upload_t *upload,
                      "channel_%u_temperature_c", (unsigned)source);
             snprintf(humidity_key, sizeof(humidity_key),
                      "channel_%u_humidity_pct", (unsigned)source);
+            snprintf(stale_key, sizeof(stale_key), "channel_%u_stale", (unsigned)source);
         }
-        cJSON_AddNumberToObject(root, temperature_key,
-                                em3378d_temperature_raw_to_millicelsius(
-                                    reading->temperature_raw) / 1000.0);
-        cJSON_AddNumberToObject(root, humidity_key, reading->humidity_pct);
+        /* An absent channel is published as null rather than left out. A key
+         * that is missing renders to an empty string in Home Assistant, which
+         * the MQTT sensor ignores -- so the entity would keep its last reading
+         * for as long as the sensor stayed silent. null renders as "None",
+         * which becomes unknown. */
+        if (reading->available) {
+            cJSON_AddNumberToObject(root, temperature_key,
+                                    em3378d_temperature_raw_to_millicelsius(
+                                        reading->temperature_raw) / 1000.0);
+            cJSON_AddNumberToObject(root, humidity_key, reading->humidity_pct);
+        } else {
+            cJSON_AddNullToObject(root, temperature_key);
+            cJSON_AddNullToObject(root, humidity_key);
+        }
+        if (source != 0) {
+            if (block->age == EM3378D_CHANNEL_EXPIRED) {
+                cJSON_AddNullToObject(root, stale_key);
+            } else {
+                cJSON_AddBoolToObject(root, stale_key, block->age == EM3378D_CHANNEL_HELD);
+            }
+        }
     }
-    /* Raw, uninterpreted. Both bytes are decoded from the 53/30 upload and were
-     * previously dropped here, which is why neither the console's own low-battery
-     * indication nor the per-channel one reaches Home Assistant.
-     *
-     * Published as integers rather than as decoded flags on purpose. Offset 46
-     * carries two bits per channel: the low bit is presence (see
-     * em3378d_decode_sensor_upload), but the high bit is still unidentified --
-     * it is either a low-battery flag or a stale/fresh marker, and the captures
-     * support both. Offset 45 has only ever been observed as 0x01, on a console
-     * that has never had backup cells fitted, so it is not yet known whether
-     * that value means "no battery" or "mains present".
-     *
-     * Shipping a battery_low boolean now would bake in a guess, which is the
-     * same mistake that had an unused channel reporting -25 C for two days.
-     * Emit the bytes, watch them, and name them once they mean something. */
+    /* Decoded flags, plus the raw bytes they came from. powerStatus bit 1 and
+     * the per-channel remote low-battery indication are still unidentified
+     * (protocol.md, "Remaining unknowns"); the raw values stay published so
+     * they can be watched. */
+    cJSON_AddBoolToObject(root, "backup_battery_low", upload->backup_battery_low);
     cJSON_AddNumberToObject(root, "wireless_status", upload->wireless_status);
     cJSON_AddNumberToObject(root, "power_status", upload->power_status);
     cJSON_AddNumberToObject(root, "wifi_rssi_dbm", weather_bridge_rssi());
@@ -853,6 +925,29 @@ void weather_bridge_publish_sensors(const em3378d_sensor_upload_t *upload,
         free(payload);
     }
     cJSON_Delete(root);
+}
+
+bool weather_bridge_ssid(char *out, size_t size)
+{
+    wifi_config_t config;
+    if (!out || size == 0 || esp_wifi_get_config(WIFI_IF_STA, &config) != ESP_OK) {
+        return false;
+    }
+    snprintf(out, size, "%.32s", (const char *)config.sta.ssid);
+    return out[0] != '\0';
+}
+
+bool weather_bridge_ip_info(char *ip, char *netmask, char *gateway, size_t size)
+{
+    esp_netif_ip_info_t info;
+    if (!s_netif || !ip || !netmask || !gateway || size < 16 ||
+        esp_netif_get_ip_info(s_netif, &info) != ESP_OK || info.ip.addr == 0) {
+        return false;
+    }
+    esp_ip4addr_ntoa(&info.ip, ip, (int)size);
+    esp_ip4addr_ntoa(&info.netmask, netmask, (int)size);
+    esp_ip4addr_ntoa(&info.gw, gateway, (int)size);
+    return true;
 }
 
 int weather_bridge_rssi(void)

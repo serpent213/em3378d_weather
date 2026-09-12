@@ -1,0 +1,311 @@
+{"time":"2026-08-14T00:14:50.541+00:00","monotonic_ns":267208760049333,"event":"proxy_start","serial":"/dev/cu.usbmodem2101","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:14:50.566+00:00","monotonic_ns":267208785004041,"event":"serial_connected","serial":"/dev/cu.usbmodem2101"}
+{"time":"2026-08-14T00:14:50.566+00:00","monotonic_ns":267208785153250,"event":"pin","device_us":201462,"text":"nReady=0 nLink=1"}
+{"time":"2026-08-14T00:14:50.566+00:00","monotonic_ns":267208785182875,"event":"pin","device_us":2701461,"text":"nLink=1"}
+{"time":"2026-08-14T00:14:50.566+00:00","monotonic_ns":267208785200541,"event":"state","device_us":2701545,"text":"DATA"}
+{"time":"2026-08-14T00:14:50.566+00:00","monotonic_ns":267208785350333,"event":"pong","device_us":8565878}
+{"time":"2026-08-14T00:14:50.566+00:00","monotonic_ns":267208785395208,"event":"pin","device_us":8565919,"text":"nLink=0"}
+{"time":"2026-08-14T00:14:51.574+00:00","monotonic_ns":267209793201583,"event":"pong","device_us":9573343}
+{"time":"2026-08-14T00:14:53.132+00:00","monotonic_ns":267211351386958,"event":"uart_rx","device_us":11131456,"data":"aa3c5701009569ea21ba0101010000000404cc3e"}
+{"time":"2026-08-14T00:14:53.132+00:00","monotonic_ns":267211351564125,"event":"cloud_tx","device_us":11131573,"data":"aa3c5701009569ea21ba0101010000000404cc3e"}
+{"time":"2026-08-14T00:14:53.407+00:00","monotonic_ns":267211626445708,"event":"cloud_rx","data":"aa3c5701009569ea21ba0101010100000504cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:14:53.408+00:00","monotonic_ns":267211627475291,"event":"uart_tx","device_us":11407768,"data":"aa3c5701009569ea21ba0101010100000504cc3e"}
+{"time":"2026-08-14T00:14:53.612+00:00","monotonic_ns":267211831518416,"event":"uart_rx","device_us":11611451,"data":"aa3c5701009569ea21baeeff00000000ee05cc3e"}
+{"time":"2026-08-14T00:14:53.613+00:00","monotonic_ns":267211831804625,"event":"cloud_tx","device_us":11611511,"data":"aa3c5701009569ea21baeeff00000000ee05cc3e"}
+{"time":"2026-08-14T00:14:53.613+00:00","monotonic_ns":267211832505625,"event":"pong","device_us":11612935}
+{"time":"2026-08-14T00:14:53.873+00:00","monotonic_ns":267212092808000,"event":"cloud_rx","data":"aa3c5701009569ea21ba0101010100000504cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:14:53.874+00:00","monotonic_ns":267212093556750,"event":"uart_tx","device_us":11873940,"data":"aa3c5701009569ea21ba0101010100000504cc3e"}
+{"time":"2026-08-14T00:14:54.102+00:00","monotonic_ns":267212321498500,"event":"uart_rx","device_us":12101451,"data":"aa3c5701009569ea21ba0202010000000604cc3e"}
+{"time":"2026-08-14T00:14:54.103+00:00","monotonic_ns":267212321826416,"event":"cloud_tx","device_us":12101509,"data":"aa3c5701009569ea21ba0202010000000604cc3e"}
+{"time":"2026-08-14T00:14:54.370+00:00","monotonic_ns":267212589225666,"event":"cloud_rx","data":"aa3c5701009569ea21ba0202000000000504cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:14:54.370+00:00","monotonic_ns":267212589784875,"event":"uart_tx","device_us":12370206,"data":"aa3c5701009569ea21ba0202000000000504cc3e"}
+{"time":"2026-08-14T00:14:55.886+00:00","monotonic_ns":267214105501125,"event":"pong","device_us":13885907}
+{"time":"2026-08-14T00:14:57.901+00:00","monotonic_ns":267216119975916,"event":"pong","device_us":15900249}
+{"time":"2026-08-14T00:14:59.122+00:00","monotonic_ns":267217341482333,"event":"uart_rx","device_us":17121451,"data":"aa3c5701009569ea21ba5230010000008404cc3e"}
+{"time":"2026-08-14T00:14:59.122+00:00","monotonic_ns":267217341774166,"event":"cloud_tx","device_us":17121509,"data":"aa3c5701009569ea21ba5230010000008404cc3e"}
+{"time":"2026-08-14T00:14:59.399+00:00","monotonic_ns":267217618109541,"event":"cloud_rx","data":"aa3c5701009569ea21ba523000002200810e1a080e020e3b1806315005dc05ec278c000005ffffffff050007003400ff6400770ecc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:14:59.400+00:00","monotonic_ns":267217619067666,"event":"uart_tx","device_us":17399375,"data":"aa3c5701009569ea21ba523000002200810e1a080e020e3b1806315005dc05ec278c000005ffffffff050007003400ff6400770ecc3e"}
+{"time":"2026-08-14T00:14:59.905+00:00","monotonic_ns":267218124796375,"event":"pong","device_us":17905133}
+{"time":"2026-08-14T00:15:01.920+00:00","monotonic_ns":267220139005875,"event":"pong","device_us":19919494}
+{"time":"2026-08-14T00:15:03.930+00:00","monotonic_ns":267222148900083,"event":"pong","device_us":21929315}
+{"time":"2026-08-14T00:15:04.112+00:00","monotonic_ns":267222331366791,"event":"uart_rx","device_us":22111451,"data":"aa3c5701009569ea21ba5231010000008504cc3e"}
+{"time":"2026-08-14T00:15:04.112+00:00","monotonic_ns":267222331648000,"event":"cloud_tx","device_us":22111509,"data":"aa3c5701009569ea21ba5231010000008504cc3e"}
+{"time":"2026-08-14T00:15:04.384+00:00","monotonic_ns":267222603410916,"event":"cloud_rx","data":"aa3c5701009569ea21ba523100002b00810e1a080e020f040000ff4407dc050600ff260704060a00ff8606d2050a1eff1806aa050a00ff4a0682052a0fcc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:15:04.385+00:00","monotonic_ns":267222604491125,"event":"uart_tx","device_us":22384829,"data":"aa3c5701009569ea21ba523100002b00810e1a080e020f040000ff4407dc050600ff260704060a00ff8606d2050a1eff1806aa050a00ff4a0682052a0fcc3e"}
+{"time":"2026-08-14T00:15:04.672+00:00","monotonic_ns":267222891367750,"event":"uart_rx","device_us":22671451,"data":"aa3c5701009569ea21ba533001003200010e1a080e020f0400a0061ca0061ca0061ce60534e60534e60534ffffffffffffffffffffffffffffffffffff01fcffffff9620cc3e"}
+{"time":"2026-08-14T00:15:04.672+00:00","monotonic_ns":267222891546208,"event":"cloud_tx","device_us":22671535,"data":"aa3c5701009569ea21ba533001003200010e1a080e020f0400a0061ca0061ca0061ce60534e60534e60534ffffffffffffffffffffffffffffffffffff01fcffffff9620cc3e"}
+{"time":"2026-08-14T00:15:04.936+00:00","monotonic_ns":267223155280583,"event":"cloud_rx","data":"aa3c5701009569ea21ba5330000002004f4b2005cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:15:04.937+00:00","monotonic_ns":267223155874583,"event":"uart_tx","device_us":22936311,"data":"aa3c5701009569ea21ba5330000002004f4b2005cc3e"}
+{"time":"2026-08-14T00:15:05.947+00:00","monotonic_ns":267224166423916,"event":"pong","device_us":23946880}
+{"time":"2026-08-14T00:15:07.963+00:00","monotonic_ns":267226181977583,"event":"pong","device_us":25962274}
+{"time":"2026-08-14T00:15:09.978+00:00","monotonic_ns":267228197179625,"event":"pong","device_us":27977485}
+{"time":"2026-08-14T00:15:11.095+00:00","monotonic_ns":267229314020208,"event":"serial_disconnected","error":"[Errno 6] Device not configured"}
+{"time":"2026-08-14T00:15:12.101+00:00","monotonic_ns":267230320073125,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:13.108+00:00","monotonic_ns":267231327953458,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:14.115+00:00","monotonic_ns":267232334706375,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:15.148+00:00","monotonic_ns":267233367343250,"event":"serial_connected","serial":"/dev/cu.usbmodem2101"}
+{"time":"2026-08-14T00:15:15.148+00:00","monotonic_ns":267233367632458,"event":"boot","device_us":2545,"text":"em3378d_mitm_v1"}
+{"time":"2026-08-14T00:15:15.148+00:00","monotonic_ns":267233367695000,"event":"pin","device_us":201457,"text":"nReady=0 nLink=1"}
+{"time":"2026-08-14T00:15:15.148+00:00","monotonic_ns":267233367878125,"event":"pong","device_us":633779}
+{"time":"2026-08-14T00:15:15.148+00:00","monotonic_ns":267233367913708,"event":"pin","device_us":633827,"text":"nLink=0"}
+{"time":"2026-08-14T00:15:15.615+00:00","monotonic_ns":267233834776291,"event":"serial_disconnected","error":"[Errno 6] Device not configured"}
+{"time":"2026-08-14T00:15:16.623+00:00","monotonic_ns":267234842078333,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:17.633+00:00","monotonic_ns":267235852929083,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:18.641+00:00","monotonic_ns":267236860021291,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:19.648+00:00","monotonic_ns":267237867466416,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:20.657+00:00","monotonic_ns":267238876637166,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:21.665+00:00","monotonic_ns":267239884477625,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:22.670+00:00","monotonic_ns":267240889520375,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:23.679+00:00","monotonic_ns":267241898860333,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:24.684+00:00","monotonic_ns":267242903517625,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:25.686+00:00","monotonic_ns":267243905975125,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:26.690+00:00","monotonic_ns":267244909746125,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:27.699+00:00","monotonic_ns":267245918965083,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:28.709+00:00","monotonic_ns":267246928937500,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:29.719+00:00","monotonic_ns":267247938470416,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:30.726+00:00","monotonic_ns":267248945297250,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:31.735+00:00","monotonic_ns":267249954479708,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:32.744+00:00","monotonic_ns":267250963709375,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:33.753+00:00","monotonic_ns":267251972814166,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:34.760+00:00","monotonic_ns":267252980147000,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:35.771+00:00","monotonic_ns":267253990923000,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:36.782+00:00","monotonic_ns":267255001323541,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:37.789+00:00","monotonic_ns":267256009106541,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:38.798+00:00","monotonic_ns":267257018101125,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:39.808+00:00","monotonic_ns":267258028065625,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:40.812+00:00","monotonic_ns":267259031524083,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:41.819+00:00","monotonic_ns":267260038278833,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:42.829+00:00","monotonic_ns":267261048276250,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:43.838+00:00","monotonic_ns":267262057896958,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:44.848+00:00","monotonic_ns":267263067485833,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:45.858+00:00","monotonic_ns":267264077877166,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:46.869+00:00","monotonic_ns":267265088403708,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:47.874+00:00","monotonic_ns":267266093274583,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:48.882+00:00","monotonic_ns":267267101843375,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:49.891+00:00","monotonic_ns":267268110571500,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:50.894+00:00","monotonic_ns":267269113640041,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:51.901+00:00","monotonic_ns":267270120583083,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:52.911+00:00","monotonic_ns":267271131303666,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:53.919+00:00","monotonic_ns":267272138351000,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:54.924+00:00","monotonic_ns":267273144023500,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:55.932+00:00","monotonic_ns":267274151878083,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:56.938+00:00","monotonic_ns":267275157967833,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:57.948+00:00","monotonic_ns":267276167365416,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:58.957+00:00","monotonic_ns":267277176576166,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:15:59.963+00:00","monotonic_ns":267278182583708,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:00.973+00:00","monotonic_ns":267279192534916,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:01.982+00:00","monotonic_ns":267280202356916,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:02.990+00:00","monotonic_ns":267281209605458,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:03.998+00:00","monotonic_ns":267282218024791,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:05.004+00:00","monotonic_ns":267283224072916,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:06.014+00:00","monotonic_ns":267284234180375,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:07.025+00:00","monotonic_ns":267285245128458,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:08.031+00:00","monotonic_ns":267286250867416,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:09.041+00:00","monotonic_ns":267287260729000,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:10.047+00:00","monotonic_ns":267288267343875,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:11.057+00:00","monotonic_ns":267289277129541,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:12.065+00:00","monotonic_ns":267290284527541,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:13.075+00:00","monotonic_ns":267291294818375,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:14.082+00:00","monotonic_ns":267292302211375,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:15.090+00:00","monotonic_ns":267293309734541,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:16.099+00:00","monotonic_ns":267294318537583,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:17.109+00:00","monotonic_ns":267295329315750,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:18.116+00:00","monotonic_ns":267296336257958,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:19.127+00:00","monotonic_ns":267297346925958,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:20.138+00:00","monotonic_ns":267298357471958,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:21.144+00:00","monotonic_ns":267299363702458,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:22.154+00:00","monotonic_ns":267300374474583,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:23.164+00:00","monotonic_ns":267301384484666,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:24.169+00:00","monotonic_ns":267302389338125,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:25.177+00:00","monotonic_ns":267303396659833,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:26.185+00:00","monotonic_ns":267304405492375,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:27.195+00:00","monotonic_ns":267305414622875,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:28.201+00:00","monotonic_ns":267306420760416,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:29.207+00:00","monotonic_ns":267307426959708,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:30.214+00:00","monotonic_ns":267308434017541,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:31.226+00:00","monotonic_ns":267309446034625,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:32.237+00:00","monotonic_ns":267310456655083,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:33.247+00:00","monotonic_ns":267311466732708,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:34.256+00:00","monotonic_ns":267312476535458,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:35.262+00:00","monotonic_ns":267313482239666,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:36.268+00:00","monotonic_ns":267314488178291,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:37.274+00:00","monotonic_ns":267315494009791,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:38.277+00:00","monotonic_ns":267316497307916,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:39.281+00:00","monotonic_ns":267317500730875,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:40.289+00:00","monotonic_ns":267318509190125,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:41.297+00:00","monotonic_ns":267319517376875,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:42.306+00:00","monotonic_ns":267320525713916,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:43.312+00:00","monotonic_ns":267321531717833,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:44.315+00:00","monotonic_ns":267322534994625,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:45.326+00:00","monotonic_ns":267323545759500,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:46.333+00:00","monotonic_ns":267324552921625,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:47.343+00:00","monotonic_ns":267325563568166,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:48.350+00:00","monotonic_ns":267326569766125,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:49.357+00:00","monotonic_ns":267327577213958,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:50.366+00:00","monotonic_ns":267328586692083,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:51.373+00:00","monotonic_ns":267329592929333,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:52.383+00:00","monotonic_ns":267330603556250,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:53.393+00:00","monotonic_ns":267331613551625,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:54.400+00:00","monotonic_ns":267332620249625,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:55.405+00:00","monotonic_ns":267333625719791,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:56.412+00:00","monotonic_ns":267334631829416,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:57.418+00:00","monotonic_ns":267335638212166,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:58.429+00:00","monotonic_ns":267336648820125,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:16:59.439+00:00","monotonic_ns":267337659297083,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:00.449+00:00","monotonic_ns":267338669650333,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:01.451+00:00","monotonic_ns":267339671564541,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:02.459+00:00","monotonic_ns":267340679609583,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:03.470+00:00","monotonic_ns":267341690131541,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:04.480+00:00","monotonic_ns":267342700122250,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:05.486+00:00","monotonic_ns":267343706523291,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:06.492+00:00","monotonic_ns":267344712603333,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:07.503+00:00","monotonic_ns":267345723321291,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:08.514+00:00","monotonic_ns":267346734021750,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:09.524+00:00","monotonic_ns":267347744765833,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:10.535+00:00","monotonic_ns":267348755274458,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:11.545+00:00","monotonic_ns":267349765845666,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:12.555+00:00","monotonic_ns":267350775089750,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:13.564+00:00","monotonic_ns":267351784652708,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:14.574+00:00","monotonic_ns":267352794179583,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:15.582+00:00","monotonic_ns":267353802365458,"event":"serial_open_failed","error":"[Errno 2] No such file or directory: '/dev/cu.usbmodem2101'"}
+{"time":"2026-08-14T00:17:16.616+00:00","monotonic_ns":267354836252375,"event":"serial_connected","serial":"/dev/cu.usbmodem2101"}
+{"time":"2026-08-14T00:17:16.616+00:00","monotonic_ns":267354836808000,"event":"boot","device_us":2546,"text":"em3378d_mitm_v1"}
+{"time":"2026-08-14T00:17:16.617+00:00","monotonic_ns":267354836892875,"event":"pin","device_us":201458,"text":"nReady=0 nLink=1"}
+{"time":"2026-08-14T00:17:16.617+00:00","monotonic_ns":267354836954875,"event":"pong","device_us":1228102}
+{"time":"2026-08-14T00:17:16.617+00:00","monotonic_ns":267354837036791,"event":"pin","device_us":1228153,"text":"nLink=0"}
+{"time":"2026-08-14T00:17:17.627+00:00","monotonic_ns":267355847710375,"event":"pong","device_us":2238812}
+{"time":"2026-08-14T00:17:18.090+00:00","monotonic_ns":267356310509500,"event":"pin","device_us":2701445,"text":"nLink=0"}
+{"time":"2026-08-14T00:17:18.090+00:00","monotonic_ns":267356310728541,"event":"state","device_us":2701535,"text":"DATA"}
+{"time":"2026-08-14T00:17:18.140+00:00","monotonic_ns":267356360462833,"event":"uart_rx","device_us":2751461,"data":"00"}
+{"time":"2026-08-14T00:17:18.140+00:00","monotonic_ns":267356360594708,"event":"warn","device_us":2751539,"text":"loose_data=00"}
+{"time":"2026-08-14T00:17:18.710+00:00","monotonic_ns":267356930629625,"event":"uart_rx","device_us":3321448,"data":"2b2b2b"}
+{"time":"2026-08-14T00:17:18.710+00:00","monotonic_ns":267356930888208,"event":"uart_tx","device_us":3321490,"data":"61"}
+{"time":"2026-08-14T00:17:18.711+00:00","monotonic_ns":267356930969541,"event":"state","device_us":3321646,"text":"WAIT_A"}
+{"time":"2026-08-14T00:17:18.830+00:00","monotonic_ns":267357050449583,"event":"uart_rx","device_us":3441449,"data":"61"}
+{"time":"2026-08-14T00:17:18.830+00:00","monotonic_ns":267357050565791,"event":"uart_tx","device_us":3441499,"data":"2b6f6b0d0a0d0a"}
+{"time":"2026-08-14T00:17:18.830+00:00","monotonic_ns":267357050616208,"event":"state","device_us":3441568,"text":"AT"}
+{"time":"2026-08-14T00:17:18.990+00:00","monotonic_ns":267357210676416,"event":"uart_rx","device_us":3601448,"data":"41542b5753535349440d0a"}
+{"time":"2026-08-14T00:17:18.991+00:00","monotonic_ns":267357211103250,"event":"at_rx","device_us":3601506,"text":"AT+WSSSID"}
+{"time":"2026-08-14T00:17:18.991+00:00","monotonic_ns":267357211213708,"event":"uart_tx","device_us":3601606,"data":"2b6f6b3d4d594e45540d0a0d0a"}
+{"time":"2026-08-14T00:17:19.150+00:00","monotonic_ns":267357370565541,"event":"uart_rx","device_us":3761448,"data":"41542b574d4f44450d0a"}
+{"time":"2026-08-14T00:17:19.150+00:00","monotonic_ns":267357370845500,"event":"at_rx","device_us":3761493,"text":"AT+WMODE"}
+{"time":"2026-08-14T00:17:19.151+00:00","monotonic_ns":267357370911208,"event":"uart_tx","device_us":3761525,"data":"2b6f6b3d5354410d0a0d0a"}
+{"time":"2026-08-14T00:17:19.320+00:00","monotonic_ns":267357540743375,"event":"uart_rx","device_us":3931448,"data":"41542b57534d41430d0a"}
+{"time":"2026-08-14T00:17:19.321+00:00","monotonic_ns":267357541053958,"event":"at_rx","device_us":3931494,"text":"AT+WSMAC"}
+{"time":"2026-08-14T00:17:19.321+00:00","monotonic_ns":267357541138416,"event":"uart_tx","device_us":3931528,"data":"2b6f6b3d3030393536394541323142410d0a0d0a"}
+{"time":"2026-08-14T00:17:19.520+00:00","monotonic_ns":267357740694750,"event":"uart_rx","device_us":4131448,"data":"41542b4e4554503d5544502c434c49454e542c31303030302c636f6e6e6563742e656d61786c6966652e6e65740d0a"}
+{"time":"2026-08-14T00:17:19.521+00:00","monotonic_ns":267357740982958,"event":"at_rx","device_us":4131516,"text":"AT+NETP=UDP,CLIENT,10000,connect.emaxlife.net"}
+{"time":"2026-08-14T00:17:19.521+00:00","monotonic_ns":267357741051000,"event":"uart_tx","device_us":4131563,"data":"2b6f6b0d0a0d0a"}
+{"time":"2026-08-14T00:17:19.690+00:00","monotonic_ns":267357910614833,"event":"uart_rx","device_us":4301448,"data":"41542b574d4f44453d5354410d0a"}
+{"time":"2026-08-14T00:17:19.691+00:00","monotonic_ns":267357910893375,"event":"at_rx","device_us":4301497,"text":"AT+WMODE=STA"}
+{"time":"2026-08-14T00:17:19.691+00:00","monotonic_ns":267357910960916,"event":"uart_tx","device_us":4301533,"data":"2b6f6b0d0a0d0a"}
+{"time":"2026-08-14T00:17:19.691+00:00","monotonic_ns":267357911266583,"event":"pong","device_us":4302576}
+{"time":"2026-08-14T00:17:19.850+00:00","monotonic_ns":267358070452125,"event":"uart_rx","device_us":4461448,"data":"41542b454e544d0d0a"}
+{"time":"2026-08-14T00:17:19.850+00:00","monotonic_ns":267358070596583,"event":"at_rx","device_us":4461494,"text":"AT+ENTM"}
+{"time":"2026-08-14T00:17:19.850+00:00","monotonic_ns":267358070645708,"event":"uart_tx","device_us":4461526,"data":"2b6f6b0d0a0d0a"}
+{"time":"2026-08-14T00:17:20.000+00:00","monotonic_ns":267358220621083,"event":"uart_rx","device_us":4611448,"data":"41542b5a0d0a"}
+{"time":"2026-08-14T00:17:20.001+00:00","monotonic_ns":267358220921083,"event":"at_rx","device_us":4611492,"text":"AT+Z"}
+{"time":"2026-08-14T00:17:20.001+00:00","monotonic_ns":267358221007250,"event":"uart_tx","device_us":4611523,"data":"2b6f6b0d0a0d0a"}
+{"time":"2026-08-14T00:17:20.001+00:00","monotonic_ns":267358221059791,"event":"pin","device_us":4611598,"text":"nReady=1 nLink=1"}
+{"time":"2026-08-14T00:17:20.080+00:00","monotonic_ns":267358300565666,"event":"pin","device_us":4691445,"text":"nReady=0 nLink=1"}
+{"time":"2026-08-14T00:17:22.092+00:00","monotonic_ns":267360312115083,"event":"pong","device_us":6703283}
+{"time":"2026-08-14T00:17:22.580+00:00","monotonic_ns":267360800565625,"event":"pin","device_us":7191445,"text":"nLink=0"}
+{"time":"2026-08-14T00:17:22.580+00:00","monotonic_ns":267360800882666,"event":"state","device_us":7191484,"text":"DATA"}
+{"time":"2026-08-14T00:17:24.095+00:00","monotonic_ns":267362315187708,"event":"pong","device_us":8706353}
+{"time":"2026-08-14T00:17:25.020+00:00","monotonic_ns":267363240625500,"event":"uart_rx","device_us":9631448,"data":"aa3c5701009569ea21ba0101010000000404cc3e"}
+{"time":"2026-08-14T00:17:25.021+00:00","monotonic_ns":267363240949875,"event":"cloud_tx","device_us":9631516,"data":"aa3c5701009569ea21ba0101010000000404cc3e"}
+{"time":"2026-08-14T00:17:25.285+00:00","monotonic_ns":267363505922500,"event":"cloud_rx","data":"aa3c5701009569ea21ba0101010100000504cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:17:25.286+00:00","monotonic_ns":267363506727500,"event":"uart_tx","device_us":9897938,"data":"aa3c5701009569ea21ba0101010100000504cc3e"}
+{"time":"2026-08-14T00:17:25.490+00:00","monotonic_ns":267363710613166,"event":"uart_rx","device_us":10101448,"data":"aa3c5701009569ea21baeeff00000000ee05cc3e"}
+{"time":"2026-08-14T00:17:25.490+00:00","monotonic_ns":267363710920583,"event":"cloud_tx","device_us":10101506,"data":"aa3c5701009569ea21baeeff00000000ee05cc3e"}
+{"time":"2026-08-14T00:17:25.750+00:00","monotonic_ns":267363970829416,"event":"cloud_rx","data":"aa3c5701009569ea21ba0101010100000504cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:17:25.751+00:00","monotonic_ns":267363971373500,"event":"uart_tx","device_us":10362620,"data":"aa3c5701009569ea21ba0101010100000504cc3e"}
+{"time":"2026-08-14T00:17:25.980+00:00","monotonic_ns":267364200609625,"event":"uart_rx","device_us":10591448,"data":"aa3c5701009569ea21ba0202010000000604cc3e"}
+{"time":"2026-08-14T00:17:25.981+00:00","monotonic_ns":267364200959666,"event":"cloud_tx","device_us":10591506,"data":"aa3c5701009569ea21ba0202010000000604cc3e"}
+{"time":"2026-08-14T00:17:26.254+00:00","monotonic_ns":267364474211875,"event":"cloud_rx","data":"aa3c5701009569ea21ba0202000000000504cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:17:26.255+00:00","monotonic_ns":267364474993416,"event":"uart_tx","device_us":10866194,"data":"aa3c5701009569ea21ba0202000000000504cc3e"}
+{"time":"2026-08-14T00:17:26.255+00:00","monotonic_ns":267364475135833,"event":"pong","device_us":10866282}
+{"time":"2026-08-14T00:17:28.273+00:00","monotonic_ns":267366493478625,"event":"pong","device_us":12884626}
+{"time":"2026-08-14T00:17:30.289+00:00","monotonic_ns":267368509748333,"event":"pong","device_us":14900925}
+{"time":"2026-08-14T00:17:30.980+00:00","monotonic_ns":267369200521375,"event":"uart_rx","device_us":15591448,"data":"aa3c5701009569ea21ba5230010000008404cc3e"}
+{"time":"2026-08-14T00:17:30.980+00:00","monotonic_ns":267369200760208,"event":"cloud_tx","device_us":15591506,"data":"aa3c5701009569ea21ba5230010000008404cc3e"}
+{"time":"2026-08-14T00:17:31.248+00:00","monotonic_ns":267369468453625,"event":"cloud_rx","data":"aa3c5701009569ea21ba523000002200810e1a080e02111f1806315005dc05ec278c000005ffffffff050007003400ff64005e0ecc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:17:31.249+00:00","monotonic_ns":267369469464458,"event":"uart_tx","device_us":15860637,"data":"aa3c5701009569ea21ba523000002200810e1a080e02111f1806315005dc05ec278c000005ffffffff050007003400ff64005e0ecc3e"}
+{"time":"2026-08-14T00:17:32.764+00:00","monotonic_ns":267370984809250,"event":"pong","device_us":17376044}
+{"time":"2026-08-14T00:17:34.782+00:00","monotonic_ns":267373002798458,"event":"pong","device_us":19394089}
+{"time":"2026-08-14T00:17:35.990+00:00","monotonic_ns":267374210484625,"event":"uart_rx","device_us":20601448,"data":"aa3c5701009569ea21ba5231010000008504cc3e"}
+{"time":"2026-08-14T00:17:35.990+00:00","monotonic_ns":267374210657375,"event":"cloud_tx","device_us":20601505,"data":"aa3c5701009569ea21ba5231010000008504cc3e"}
+{"time":"2026-08-14T00:17:36.262+00:00","monotonic_ns":267374482188541,"event":"cloud_rx","data":"aa3c5701009569ea21ba523100002b00810e1a080e0211240000ff4407dc050600ff260704060a00ff8606d2050a1eff1806aa050a00ff4a0682054c0fcc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:17:36.263+00:00","monotonic_ns":267374483183708,"event":"uart_tx","device_us":20874321,"data":"aa3c5701009569ea21ba523100002b00810e1a080e0211240000ff4407dc050600ff260704060a00ff8606d2050a1eff1806aa050a00ff4a0682054c0fcc3e"}
+{"time":"2026-08-14T00:17:36.550+00:00","monotonic_ns":267374770572291,"event":"uart_rx","device_us":21161448,"data":"aa3c5701009569ea21ba533001003200010e1a080e02112400a3061da3061da3061dffffffffffffffffffffffffffffffffffffffffffffffffffffff01ffffffff6126cc3e"}
+{"time":"2026-08-14T00:17:36.550+00:00","monotonic_ns":267374770877791,"event":"cloud_tx","device_us":21161531,"data":"aa3c5701009569ea21ba533001003200010e1a080e02112400a3061da3061da3061dffffffffffffffffffffffffffffffffffffffffffffffffffffff01ffffffff6126cc3e"}
+{"time":"2026-08-14T00:17:36.814+00:00","monotonic_ns":267375034227500,"event":"cloud_rx","data":"aa3c5701009569ea21ba5330000002004f4b2005cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:17:36.815+00:00","monotonic_ns":267375035114833,"event":"uart_tx","device_us":21426302,"data":"aa3c5701009569ea21ba5330000002004f4b2005cc3e"}
+{"time":"2026-08-14T00:17:36.815+00:00","monotonic_ns":267375035237708,"event":"pong","device_us":21426400}
+{"time":"2026-08-14T00:17:38.824+00:00","monotonic_ns":267377044334250,"event":"pong","device_us":23435518}
+{"time":"2026-08-14T00:17:40.844+00:00","monotonic_ns":267379064938083,"event":"pong","device_us":25456234}
+{"time":"2026-08-14T00:17:42.861+00:00","monotonic_ns":267381081173500,"event":"pong","device_us":27472367}
+{"time":"2026-08-14T00:17:44.872+00:00","monotonic_ns":267383092603333,"event":"pong","device_us":29483926}
+{"time":"2026-08-14T00:17:46.880+00:00","monotonic_ns":267385100446291,"event":"pong","device_us":31491674}
+{"time":"2026-08-14T00:17:48.897+00:00","monotonic_ns":267387117984333,"event":"pong","device_us":33509172}
+{"time":"2026-08-14T00:17:50.918+00:00","monotonic_ns":267389138623791,"event":"pong","device_us":35529856}
+{"time":"2026-08-14T00:17:52.937+00:00","monotonic_ns":267391157448083,"event":"pong","device_us":37548633}
+{"time":"2026-08-14T00:17:54.957+00:00","monotonic_ns":267393177291750,"event":"pong","device_us":39568626}
+{"time":"2026-08-14T00:17:56.973+00:00","monotonic_ns":267395194069625,"event":"pong","device_us":41585313}
+{"time":"2026-08-14T00:17:58.989+00:00","monotonic_ns":267397209886541,"event":"pong","device_us":43601248}
+{"time":"2026-08-14T00:18:01.008+00:00","monotonic_ns":267399228459666,"event":"pong","device_us":45619746}
+{"time":"2026-08-14T00:18:03.027+00:00","monotonic_ns":267401247505166,"event":"pong","device_us":47638773}
+{"time":"2026-08-14T00:18:05.041+00:00","monotonic_ns":267403261653000,"event":"pong","device_us":49652944}
+{"time":"2026-08-14T00:18:07.055+00:00","monotonic_ns":267405276149000,"event":"pong","device_us":51667368}
+{"time":"2026-08-14T00:18:09.073+00:00","monotonic_ns":267407293316500,"event":"pong","device_us":53684616}
+{"time":"2026-08-14T00:18:11.088+00:00","monotonic_ns":267409308549750,"event":"pong","device_us":55699860}
+{"time":"2026-08-14T00:18:13.102+00:00","monotonic_ns":267411322687041,"event":"pong","device_us":57713991}
+{"time":"2026-08-14T00:18:15.110+00:00","monotonic_ns":267413330879041,"event":"pong","device_us":59722346}
+{"time":"2026-08-14T00:18:17.131+00:00","monotonic_ns":267415351502666,"event":"pong","device_us":61742912}
+{"time":"2026-08-14T00:18:19.151+00:00","monotonic_ns":267417372346916,"event":"pong","device_us":63763737}
+{"time":"2026-08-14T00:18:21.170+00:00","monotonic_ns":267419390886625,"event":"pong","device_us":65782239}
+{"time":"2026-08-14T00:18:23.184+00:00","monotonic_ns":267421404863458,"event":"pong","device_us":67796198}
+{"time":"2026-08-14T00:18:25.202+00:00","monotonic_ns":267423422511416,"event":"pong","device_us":69813885}
+{"time":"2026-08-14T00:18:27.219+00:00","monotonic_ns":267425440047333,"event":"pong","device_us":71831381}
+{"time":"2026-08-14T00:18:29.227+00:00","monotonic_ns":267427447724208,"event":"pong","device_us":73839199}
+{"time":"2026-08-14T00:18:31.247+00:00","monotonic_ns":267429468059500,"event":"pong","device_us":75859529}
+{"time":"2026-08-14T00:18:31.499+00:00","monotonic_ns":267429720420833,"event":"uart_rx","device_us":76111448,"data":"aa3c5701009569ea21ba0000010000000204cc3e"}
+{"time":"2026-08-14T00:18:31.500+00:00","monotonic_ns":267429720741666,"event":"cloud_tx","device_us":76111505,"data":"aa3c5701009569ea21ba0000010000000204cc3e"}
+{"time":"2026-08-14T00:18:31.763+00:00","monotonic_ns":267429984230250,"event":"cloud_rx","data":"aa3c5701009569ea21ba0000000100000204cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:18:31.764+00:00","monotonic_ns":267429985103791,"event":"uart_tx","device_us":76376455,"data":"aa3c5701009569ea21ba0000000100000204cc3e"}
+{"time":"2026-08-14T00:18:32.019+00:00","monotonic_ns":267430240414916,"event":"uart_rx","device_us":76631448,"data":"aa3c5701009569ea21ba5700010000005904cc3e"}
+{"time":"2026-08-14T00:18:32.020+00:00","monotonic_ns":267430240731583,"event":"cloud_tx","device_us":76631506,"data":"aa3c5701009569ea21ba5700010000005904cc3e"}
+{"time":"2026-08-14T00:18:32.287+00:00","monotonic_ns":267430508339125,"event":"cloud_rx","data":"aa3c5701009569ea21ba2101000100002404cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:18:32.288+00:00","monotonic_ns":267430509086041,"event":"uart_tx","device_us":76900518,"data":"aa3c5701009569ea21ba2101000100002404cc3e"}
+{"time":"2026-08-14T00:18:32.499+00:00","monotonic_ns":267430720400291,"event":"uart_rx","device_us":77111448,"data":"aa3c5701009569ea21ba5700010000005904cc3e"}
+{"time":"2026-08-14T00:18:32.500+00:00","monotonic_ns":267430720687375,"event":"cloud_tx","device_us":77111506,"data":"aa3c5701009569ea21ba5700010000005904cc3e"}
+{"time":"2026-08-14T00:18:32.770+00:00","monotonic_ns":267430991346000,"event":"cloud_rx","data":"aa3c5701009569ea21ba2201000100002504cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:18:32.771+00:00","monotonic_ns":267430992078666,"event":"uart_tx","device_us":77383530,"data":"aa3c5701009569ea21ba2201000100002504cc3e"}
+{"time":"2026-08-14T00:18:33.019+00:00","monotonic_ns":267431240263916,"event":"uart_rx","device_us":77631448,"data":"aa3c5701009569ea21ba5700010000005904cc3e"}
+{"time":"2026-08-14T00:18:33.020+00:00","monotonic_ns":267431240445916,"event":"cloud_tx","device_us":77631506,"data":"aa3c5701009569ea21ba5700010000005904cc3e"}
+{"time":"2026-08-14T00:18:33.285+00:00","monotonic_ns":267431505824041,"event":"cloud_rx","data":"aa3c5701009569ea21ba2300000100002504cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:18:33.286+00:00","monotonic_ns":267431506618625,"event":"uart_tx","device_us":77897998,"data":"aa3c5701009569ea21ba2300000100002504cc3e"}
+{"time":"2026-08-14T00:18:33.286+00:00","monotonic_ns":267431506752208,"event":"pong","device_us":77898094}
+{"time":"2026-08-14T00:18:33.499+00:00","monotonic_ns":267431720388333,"event":"uart_rx","device_us":78111448,"data":"aa3c5701009569ea21ba5700010000005904cc3e"}
+{"time":"2026-08-14T00:18:33.500+00:00","monotonic_ns":267431720686250,"event":"cloud_tx","device_us":78111504,"data":"aa3c5701009569ea21ba5700010000005904cc3e"}
+{"time":"2026-08-14T00:18:33.769+00:00","monotonic_ns":267431989521708,"event":"cloud_rx","data":"aa3c5701009569ea21ba2400000100002604cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:18:33.769+00:00","monotonic_ns":267431990044333,"event":"uart_tx","device_us":78381516,"data":"aa3c5701009569ea21ba2400000100002604cc3e"}
+{"time":"2026-08-14T00:18:34.019+00:00","monotonic_ns":267432240404291,"event":"uart_rx","device_us":78631448,"data":"aa3c5701009569ea21ba5700010000005904cc3e"}
+{"time":"2026-08-14T00:18:34.020+00:00","monotonic_ns":267432240686916,"event":"cloud_tx","device_us":78631506,"data":"aa3c5701009569ea21ba5700010000005904cc3e"}
+{"time":"2026-08-14T00:18:34.281+00:00","monotonic_ns":267432501857458,"event":"cloud_rx","data":"aa3c5701009569ea21ba2500000100002704cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:18:34.282+00:00","monotonic_ns":267432502585208,"event":"uart_tx","device_us":78894030,"data":"aa3c5701009569ea21ba2500000100002704cc3e"}
+{"time":"2026-08-14T00:18:34.499+00:00","monotonic_ns":267432720418708,"event":"uart_rx","device_us":79111448,"data":"aa3c5701009569ea21ba5700010000005904cc3e"}
+{"time":"2026-08-14T00:18:34.500+00:00","monotonic_ns":267432720719500,"event":"cloud_tx","device_us":79111506,"data":"aa3c5701009569ea21ba5700010000005904cc3e"}
+{"time":"2026-08-14T00:18:34.769+00:00","monotonic_ns":267432989724166,"event":"cloud_rx","data":"aa3c5701009569ea21ba5700000000005804cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:18:34.769+00:00","monotonic_ns":267432990313750,"event":"uart_tx","device_us":79381748,"data":"aa3c5701009569ea21ba5700000000005804cc3e"}
+{"time":"2026-08-14T00:18:35.780+00:00","monotonic_ns":267434001056000,"event":"pong","device_us":80392461}
+{"time":"2026-08-14T00:18:37.798+00:00","monotonic_ns":267436018738041,"event":"pong","device_us":82410263}
+{"time":"2026-08-14T00:18:39.539+00:00","monotonic_ns":267437760383916,"event":"uart_rx","device_us":84151448,"data":"aa3c5701009569ea21ba533001003200010e1a080e02122700a3061da3061da3061dffffffffffffffffffffffffffffffffffffffffffffffffffffff01ffffffff6526cc3e"}
+{"time":"2026-08-14T00:18:39.540+00:00","monotonic_ns":267437760702125,"event":"cloud_tx","device_us":84151531,"data":"aa3c5701009569ea21ba533001003200010e1a080e02122700a3061da3061da3061dffffffffffffffffffffffffffffffffffffffffffffffffffffff01ffffffff6526cc3e"}
+{"time":"2026-08-14T00:18:39.806+00:00","monotonic_ns":267438027088500,"event":"cloud_rx","data":"aa3c5701009569ea21ba5330000002004f4b2005cc3e","server":"47.52.149.125","port":10000}
+{"time":"2026-08-14T00:18:39.807+00:00","monotonic_ns":267438027900750,"event":"uart_tx","device_us":84419323,"data":"aa3c5701009569ea21ba5330000002004f4b2005cc3e"}
+{"time":"2026-08-14T00:18:39.807+00:00","monotonic_ns":267438028017166,"event":"pong","device_us":84419413}
+{"time":"2026-08-14T00:18:41.819+00:00","monotonic_ns":267440040207125,"event":"pong","device_us":86431524}
+{"time":"2026-08-14T00:18:43.832+00:00","monotonic_ns":267442053129291,"event":"pong","device_us":88444672}
+{"time":"2026-08-14T00:18:45.853+00:00","monotonic_ns":267444073766166,"event":"pong","device_us":90465202}
+{"time":"2026-08-14T00:18:46.271+00:00","monotonic_ns":267444492063083,"event":"proxy_stop"}

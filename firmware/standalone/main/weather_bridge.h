@@ -2,6 +2,7 @@
 #define WEATHER_BRIDGE_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "em3378d_protocol.h"
@@ -24,5 +25,9 @@ void weather_bridge_publish_sensors(const em3378d_sensor_upload_t *upload,
                                     double barometer_temperature_c,
                                     double barometer_pressure_hpa);
 int weather_bridge_rssi(void);
+/* For the AT replies: the provisioned SSID, and the current DHCP lease. Both
+ * return false when there is nothing truthful to say. */
+bool weather_bridge_ssid(char *out, size_t size);
+bool weather_bridge_ip_info(char *ip, char *netmask, char *gateway, size_t size);
 
 #endif

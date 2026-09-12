@@ -152,18 +152,23 @@ commands whenever they arrive and must not depend on this order.
 | Command | Replacement reply |
 |---|---|
 | `AT`, `AT+` | `+ok\r\n\r\n` |
-| `AT+WSSSID` | `+ok=MYNET\r\n\r\n` |
+| `AT+WSSSID` | `+ok=<SSID>\r\n\r\n` |
 | `AT+WMODE` | `+ok=STA\r\n\r\n` |
-| `AT+WSMAC`, `AT+MAC` | `+ok=009569EA21BA\r\n\r\n` |
+| `AT+WSMAC`, `AT+MAC` | `+ok=<station MAC, 12 hex digits>\r\n\r\n` |
 | `AT+NETP` | `+ok=UDP,CLIENT,10000,CONNECT.EMAXLIFE.NET\r\n\r\n` |
 | `AT+UART` | `+ok=9600,8,1,NONE,NFC\r\n\r\n` |
-| `AT+WSLK` | `+ok=Linked\r\n\r\n` |
-| `AT+WSLQ`, `AT+WSLQ?` | `+ok=100\r\n\r\n` |
-| `AT+WANN` | `+ok=DHCP,192.168.213.80,255.255.255.0,192.168.213.1\r\n\r\n` |
+| `AT+WSLK` | `+ok=Linked\r\n\r\n` or `+ok=Disconnected\r\n\r\n` |
+| `AT+WSLQ`, `AT+WSLQ?` | `+ok=<0..100 from RSSI>\r\n\r\n` |
+| `AT+WANN` | `+ok=DHCP,<ip>,<netmask>,<gateway>\r\n\r\n` |
 | `AT+VER` | `+ok=V1.00_50006\r\n\r\n` |
 | set commands / unknown commands | `+ok\r\n\r\n` |
 | `AT+ENTM` | `+ok\r\n\r\n` |
 | `AT+Z` | `+ok\r\n\r\n`, then emulate module reset/association |
+
+The bridge answers the SSID, MAC and address queries with its own values; the
+capture rig answers with the original module's MAC, because the cloud keys its
+replies to it. Whether the console does anything with these replies beyond
+possibly displaying them is not known.
 
 Only the cold-start subset above has been observed from the console. `WSLK`,
 `WSLQ`, `WANN`, `VER`, and `UART` are compatible stubs implemented defensively;
@@ -202,7 +207,10 @@ The station identity is the original Lierda STA MAC:
 00 95 69 ea 21 ba
 ```
 
-Server replies echo the first ten request bytes, including that identity.
+That is the MAC of the unit this was captured from and appears in every hex
+dump in this document; another console carries another. Server replies echo
+the first ten request bytes, including that identity, and so does the bridge,
+which is why it needs no knowledge of the value.
 
 ### Cloud location selection
 
@@ -267,6 +275,18 @@ payload length, checksum, and `sum_high`. Together, `checksum` and `sum_high`
 are sufficient to construct packets with dynamic timestamps and weather values.
 
 ## Observed functions and exact packets
+
+| Function | Direction | Length | What it is |
+|---|---|---|---|
+| `01/01` | C → S, reply | 20 | ping / initial acknowledgement |
+| `EE/F8`, `EE/FC`..`EE/FF` | C → S | 20 | retry family; the server replays its last response |
+| `02/02` | C → S, reply | 20 | early session handshake |
+| `20/00` | S → C | 20 | server-origin trigger; never needed |
+| `52/30` | C → S, reply | 20 / 54 | current conditions and clock |
+| `52/31` | C → S, reply | 20 / 63 | five-day forecast |
+| `53/30` | C → S, reply | 70 / 22 | station sensor upload, answered `OK` |
+| `57/00` | C → S, reply | 20 | status exchange; the first five replies are `21/01`..`25/00` |
+| `00/00` | C → S, reply | 20 | poll |
 
 Arrows are from the point of view of the console. `C -> S` is console to
 server; `S -> C` is server to console. The original Lierda module simply
@@ -425,8 +445,9 @@ continued to request `52/30` close to the top of every hour and normally
 requested `52/31` about five seconds later. The server never needed to initiate
 an update with `20/00`.
 
-The static packet currently compiled into the firmware is this accepted
-2026-08-14 capture; it is not yet a complete field encoder.
+The bridge encodes this layout from the Home Assistant document
+(`em3378d_encode_current_weather`); the undecoded offsets 0..1 and 21..33 are
+sent as captured here.
 
 ### `52/31`: five-day forecast
 
@@ -712,10 +733,11 @@ reading passes an hour old and stays set until expiry. Watching it over a few
 minutes shows nothing, which is how it was briefly and wrongly dismissed.
 
 This is the console's own early warning that it has stopped hearing a sensor,
-and it arrives a full hour before the reading disappears. Nothing downstream
-uses it yet. On 2026-09-11 two channels stopped being received at about 16:30
-and 16:44 and the failure only became visible at 18:30 and 18:44 when the blocks
-expired; the `10` state would have shown it at roughly 17:30.
+and it arrives a full hour before the reading disappears. The bridge publishes
+it as a "signal lost" binary sensor per channel. Before it did, on 2026-09-11,
+two channels stopped being received at about 16:30 and 16:44 and the failure
+only became visible at 18:30 and 18:44 when the blocks expired; the `10` state
+would have shown it at roughly 17:30.
 
 It is **not** a battery flag. On 2026-09-12 a channel-1 sensor that the console
 was itself flagging as low battery sat at `00` throughout, and in the August
@@ -947,11 +969,9 @@ The current firmware completes cold and warm sessions and receives the
 console's automatic `52/30`, `52/31`, and `53/30` traffic without a protocol
 timer or manual injection. Remaining limitations are:
 
-- The console ignores weather packets whose date is not fresh. The standalone
-  bridge stamps them from SNTP, so this only bites when the clock is unset: if
-  NTP is unreachable at boot the packets carry a 1970 date and are discarded
-  until it syncs. (The earlier dev firmware sent a hardcoded 2026-08-14 date and
-  always went stale; that no longer applies.)
+- The console ignores weather packets whose date is not fresh. The bridge
+  stamps them from SNTP and refuses to answer while the clock is unset, so if
+  NTP is unreachable at boot the console shows no forecast until it syncs.
 - The individual meanings of `21`–`25` are not fully decoded, although the
   original endpoint's complete value sequence restores Celsius and enables
   current/forecast requests.
@@ -981,11 +1001,15 @@ timer or manual injection. Remaining limitations are:
   the display inventory, local/app settings, alarm behavior, and 20-condition
   weather-icon legend used for visual comparisons.
 - [`hardware.md`](hardware.md) documents the board and original Lierda module.
-- [`firmware/standalone/main/main.c`](firmware/standalone/main/main.c) is the current ESP32-C6
-  replacement implementation and UART logger.
+- [`lib/em3378d_protocol.c`](lib/em3378d_protocol.c) is the frame parser and
+  encoder, with host tests in `tests/`;
+  [`firmware/standalone/main/main.c`](firmware/standalone/main/main.c) is the
+  AT emulation and session handling around it.
 - [`firmware/mitm/main/main.c`](firmware/mitm/main/main.c) and
   [`tools/emax_proxy.py`](tools/emax_proxy.py) provide transparent USB capture
-  and host-side UDP relay to the original endpoint.
+  and host-side UDP relay to the original endpoint. The early recordings made
+  with them are in `captures/`; the long capture the statistics above come from
+  was not kept.
 - [matjon/em3371-controller](https://github.com/matjon/em3371-controller) is a
   useful reference for the older EM3371/LivingSense family, but it is not a
   perfect protocol match for this color-display EM3378D.
