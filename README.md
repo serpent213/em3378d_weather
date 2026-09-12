@@ -69,6 +69,16 @@ case.
 Then, in order: [hardware.md](hardware.md) for the wiring, [firmware.md](firmware.md)
 for building, provisioning, the MQTT payloads and the Home Assistant side.
 
+**The update path assumes a trusted network.** Firmware is flashed by
+publishing an image URL to an MQTT topic, so anyone who can publish to that
+topic can flash the board, and the image itself travels over plain HTTP and is
+unsigned. The firmware checks the incoming image's ESP-IDF project name, which
+catches a wrong URL but is not a security measure -- the name lives in the
+image, so anything can claim it. The trust boundary is the broker. On a network
+where that is not good enough, give the broker credentials and an ACL on
+`em3378d/ota`, and see the OTA section of [firmware.md](firmware.md) before
+copying this pattern.
+
 ## Status
 
 Working: full session handshake, current-conditions and forecast injection,
@@ -85,10 +95,16 @@ Still unknown: where the console carries its per-channel *remote* low-battery
 indication, `powerStatus` bit 1, `52/31` record byte 2, and part of the `52/30`
 current-conditions layout.
 
-One deliberate gap: the displayed pressure comes from Home Assistant, which
-reports it reduced to sea level. The BMP388 measures station pressure and goes
-only to the database. Feeding it to the display needs an altitude correction or
-the panel reads about 5 hPa low against every other barometer in the house.
+The panel's pressure now comes from the station's own barometer. The BMP388
+measures station pressure, while every other barometer in the house reports it
+reduced to sea level, so the raw reading has to be corrected before it can be
+displayed alongside them. The correction is a single additive constant, applied
+in Home Assistant rather than in firmware so that recalibrating it is a config
+reload instead of a flash, and calibrated by comparison against a nearby
+official station rather than computed from an altitude -- altitude error and the
+sensor's own absolute offset are indistinguishable in the output, and only their
+sum matters. Raw station pressure remains what gets recorded, so recalibrating
+never invalidates stored history.
 
 ## Layout
 
