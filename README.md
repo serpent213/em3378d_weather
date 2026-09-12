@@ -6,7 +6,14 @@ console's own protocol. Home Assistant supplies the weather; the console's
 sensor readings come back out over MQTT. Apart from NTP, which can be pointed
 at the router, nothing leaves the LAN.
 
-![The bridge board mounted in the console case](photos/esp_mounted_with_bmp.jpg)
+![The running console, a FanJu-branded EM3378D, showing indoor and outdoor temperature and humidity, a five-day forecast strip, a wind rose, and 1022 hPa from the added barometer](photos/w4_station_running.jpg)
+
+Running on the replacement. Everything on this panel except the console's own
+sensor readings arrives over MQTT -- the forecast strip, the wind rose, the
+clock, and the pressure, which is the added BMP388 reduced to sea level rather
+than a figure from a weather service. The bezel says **FanJu**: this hardware
+is sold under several names, so the branding is not a reliable way to identify
+it, and the checks under [Doing this yourself](#doing-this-yourself) are.
 
 ## Why
 
@@ -37,12 +44,14 @@ sending anyway.
 ## How it works
 
 ```text
-433 MHz sensors ──► CMT2210LC ──► console ──┐
-                                            │ UART, Emax protocol
-BMP388 (added) ──────── I2C ──────► ESP32-C6 ┤
-                                            │ MQTT
-                    Home Assistant ◄────────┘
+433 MHz sensors ──► CMT2210LC ──► console ───┐
+                                             │ UART, Emax protocol
+BMP388 (added) ─────── I2C ─────► ESP32-C6 ──┤
+                                             │ MQTT
+                    Home Assistant ◄─────────┘
 ```
+
+![The ESP32-C6 and the BMP388 breakout mounted in the console case, ribbon running to the vacated WIFI MODEL footprint](photos/esp_mounted_with_bmp.jpg)
 
 The ESP32-C6 sits where the module was and plays two parts: toward the console
 it is the Lierda module, answering its AT command set and driving its status
