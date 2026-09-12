@@ -9,7 +9,8 @@ UDP connection from a host.
 EM3378D UART <-> ESP32-C6 MITM <-> USB <-> host proxy <-> Emax UDP server
 ```
 
-The standalone target is in [`firmware/standalone`](firmware/standalone).
+The standalone target is in [`firmware/standalone`](firmware/standalone); see
+[firmware.md](firmware.md).
 
 ## Build and flash
 

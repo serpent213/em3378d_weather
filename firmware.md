@@ -1,9 +1,29 @@
-# EM3378D replacement firmware
+# Bridge firmware
 
-ESP32-C6 firmware replacing the station's Lierda Wi-Fi module. It translates
-the documented EM3378D UART protocol, receives weather data from Home Assistant
-over MQTT, and publishes the station's local/RF sensor readings through MQTT
-discovery.
+Working notes for [`firmware/standalone`](firmware/standalone), the ESP32-C6
+firmware that replaces the console's Lierda Wi-Fi module. See the
+[README](README.md) for what the project is and [protocol.md](protocol.md) for
+the wire format it implements.
+
+It answers the console's UART protocol in place of the Emax cloud, takes weather
+from Home Assistant over MQTT, and publishes the console's own sensor readings
+back through MQTT discovery.
+
+## Build and flash
+
+With ESP-IDF exported in the shell:
+
+```sh
+cd firmware/standalone
+idf.py build
+idf.py -p /dev/cu.usbmodem101 flash
+```
+
+Opening the serial port asserts DTR/RTS and resets the board, so `idf.py
+monitor` restarts the firmware rather than attaching to a running one. That
+matters when chasing a fault that takes a while to reappear.
+
+Once the board is mounted inside the console, prefer [OTA](#ota) over USB.
 
 ## Provisioning
 
