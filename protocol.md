@@ -947,8 +947,11 @@ The current firmware completes cold and warm sessions and receives the
 console's automatic `52/30`, `52/31`, and `53/30` traffic without a protocol
 timer or manual injection. Remaining limitations are:
 
-- The weather packets contain a static 2026-08-14 timestamp and can become stale
-  enough for the console to ignore them.
+- The console ignores weather packets whose date is not fresh. The standalone
+  bridge stamps them from SNTP, so this only bites when the clock is unset: if
+  NTP is unreachable at boot the packets carry a 1970 date and are discarded
+  until it syncs. (The earlier dev firmware sent a hardcoded 2026-08-14 date and
+  always went stale; that no longer applies.)
 - The individual meanings of `21`–`25` are not fully decoded, although the
   original endpoint's complete value sequence restores Celsius and enables
   current/forecast requests.
