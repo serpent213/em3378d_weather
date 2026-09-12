@@ -382,6 +382,20 @@ reaches the MQTT broker. An image that boots but cannot be talked to rolls back
 to the previous one at the next restart, so the board cannot be stranded by an
 update that cannot itself be updated.
 
+### Which build is running
+
+`confirmed` says an image booted, not which one. The discovery documents carry
+the running build's identity as the device's `sw_version`, so Home Assistant
+shows it on the device page:
+
+    9a43306 (Sep 12 2026, IDF v6.0.2)
+
+ESP-IDF fills the `version` field of the app descriptor from `git describe`, so
+it is the commit the image was built from -- a build from a dirty tree is
+suffixed accordingly. The descriptor also carries the compile date and the IDF
+version, and sits at a fixed offset near the start of the image, which is why
+the OTA path can read the incoming image's copy before writing any of it.
+
 ## Host-side tests
 
 The protocol library in `lib/` is plain C with no ESP-IDF dependency, and the

@@ -371,6 +371,18 @@ static void publish_discovery_entity(const char *component, const char *id,
     cJSON_AddStringToObject(device, "name", "Emax weather station");
     cJSON_AddStringToObject(device, "manufacturer", "Emax");
     cJSON_AddStringToObject(device, "model", "EM3378D");
+    /* Which build is actually running. IDF fills `version` from git describe,
+     * so this is the commit the image was built from. Reported on the device
+     * rather than in the state topic: it changes only across a reboot, and the
+     * discovery documents are retained and republished on every connect, so
+     * after an OTA the new value is in place without costing a field on every
+     * sensor publish. Until this existed, confirming an update meant inferring
+     * it from which keys had appeared in em3378d/state. */
+    const esp_app_desc_t *running = esp_app_get_description();
+    char firmware[96];
+    snprintf(firmware, sizeof(firmware), "%.32s (%.16s, IDF %.32s)",
+             running->version, running->date, running->idf_ver);
+    cJSON_AddStringToObject(device, "sw_version", firmware);
     char *payload = cJSON_PrintUnformatted(root);
     if (payload) {
         esp_mqtt_client_publish(s_mqtt, topic, payload, 0, 1, 1);
@@ -517,9 +529,19 @@ static void ota_task(void *argument)
      * app descriptor at least rejects an ESP-IDF project that is not this one;
      * it is not a signature. The name is matched by prefix so a rename of the
      * CMake project does not strand boards running the previous name. */
-    esp_app_desc_t incoming;
+    /* Zero-initialised on purpose: every error path in
+     * esp_https_ota_get_img_desc returns before writing the struct, so on
+     * failure project_name would otherwise be indeterminate stack memory. The
+     * two failures are reported apart because they mean different things --
+     * an unreadable descriptor is a broken fetch, not a wrong image. */
+    esp_app_desc_t incoming = {0};
     err = esp_https_ota_get_img_desc(handle, &incoming);
-    if (err != ESP_OK || strncmp(incoming.project_name, "em3378d", 7) != 0) {
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "OTA image descriptor unreadable: %s", esp_err_to_name(err));
+        esp_https_ota_abort(handle);
+        goto failed;
+    }
+    if (strncmp(incoming.project_name, "em3378d", 7) != 0) {
         ESP_LOGE(TAG, "OTA image rejected: project \"%.32s\"", incoming.project_name);
         esp_https_ota_abort(handle);
         err = ESP_ERR_INVALID_VERSION;
