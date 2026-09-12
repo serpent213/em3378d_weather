@@ -695,9 +695,30 @@ channel-3 sensor changed from `ff` to live, varying values and changed offset 46
 to `cf`, confirming the channel-3 block assignment.
 
 The clean structural match, app-API values, and absent-channel sentinels make
-the temperature/humidity mapping confirmed. Offset 45 is named `powerStatus` by
-the API, although its individual values still need testing. The individual
-meanings of each `wirelessStatus` bit also remain unknown. This capture has
+the temperature/humidity mapping confirmed.
+
+Offset 45 `powerStatus` **bit 0 is the console's own backup-battery flag**: set
+when the AA cells are absent or flat, clear when they are healthy. Established
+on 2026-09-12 by fitting cells to a console that had never had any, using its
+own low-battery indicator as the witness.
+
+| | offset 45 | bit 0 | cells fitted | indicator |
+|---|---|---|---|---|
+| 2026-08-14 captures | `01` | 1 | no | — |
+| 2026-09-12 08:43 | `03` | 1 | no | on |
+| 2026-09-12 08:46 | `02` | 0 | yes | off |
+
+Bit 1 is unrelated to the battery: clear in August, set both before and after
+the swap. The remaining bits have only ever been observed as zero.
+
+The individual meanings of each `wirelessStatus` bit remain unknown beyond the
+low bit of each pair, which is presence and is used to gate readings. The high
+bit is **not** a low-battery flag: on 2026-09-12 a channel-1 sensor that the
+console was flagging as low battery held a high bit of 0 across every sample of
+a seven-minute trace, and never toggled during it, which leaves a stale/fresh
+reading unsupported as well. Where the console takes its per-channel battery
+indication from is still unidentified, and it is not in offset 45 -- those bits
+stayed clear while a remote channel was flagged low. This capture has
 `ff ff` for uploaded pressure even though the display showed 1022.0 hPa; that
 displayed pressure came from the downloaded `52/30` cloud-weather packet. The
 API's `atmos` value follows that backend pressure when local uploaded pressure
@@ -920,7 +941,11 @@ timer or manual injection. Remaining limitations are:
   condition/icon code table itself is now mapped; see "52/31 condition codes".
 - Whether `52/31` codes `01` and `03` are real table entries or unmapped values
   falling through to the default, which shares their artwork on the future panels.
-- Exact `53/30` `powerStatus` values and per-bit `wirelessStatus` meanings.
+- Meaning of `53/30` `powerStatus` bit 1, and of the `wirelessStatus` high bit
+  in each channel pair. Bit 0 of `powerStatus` is the console backup battery;
+  the low bit of each `wirelessStatus` pair is channel presence.
+- Where the per-channel remote low-battery indication is carried. It is in
+  neither of the two bytes above.
 - Whether a valid server may proactively send `52` responses or must first
   provoke the matching requests.
 - Whether the console validates only date freshness or additional session data
