@@ -38,6 +38,8 @@
 #define MQTT_STATUS_TOPIC "em3378d/status"
 #define MQTT_OTA_TOPIC "em3378d/ota"
 #define MQTT_OTA_STATUS_TOPIC "em3378d/ota/status"
+#define MQTT_CONFIG_TOPIC "em3378d/config"
+#define MQTT_CONFIG_STATUS_TOPIC "em3378d/config/status"
 #define PROVISIONING_POP "em3378d"
 #define RESET_BUTTON GPIO_NUM_9
 
@@ -294,16 +296,13 @@ static bool copy_json_string(const cJSON *root, const char *name,
     return true;
 }
 
-/* The "custom-data" provisioning endpoint. Takes any subset of
- * {"host","port","username","password","ntp","tz"}; omitted keys keep their
- * current value. */
-static esp_err_t mqtt_provisioning_handler(uint32_t session_id, const uint8_t *input,
-                                           ssize_t input_len, uint8_t **output,
-                                           ssize_t *output_len, void *context)
+/* Any subset of {"host","port","username","password","ntp","tz"}; omitted keys
+ * keep their current value. Shared by the provisioning endpoint and the config
+ * topic so the two cannot drift apart on what they accept. */
+static bool parse_settings_json(const char *text, size_t length,
+                                bridge_settings_t *out)
 {
-    (void)session_id;
-    (void)context;
-    cJSON *root = cJSON_ParseWithLength((const char *)input, (size_t)input_len);
+    cJSON *root = cJSON_ParseWithLength(text, length);
     bridge_settings_t candidate = s_settings;
     bool valid = root && copy_json_string(root, "host", candidate.host, sizeof(candidate.host)) &&
                  copy_json_string(root, "username", candidate.username, sizeof(candidate.username)) &&
@@ -319,12 +318,27 @@ static esp_err_t mqtt_provisioning_handler(uint32_t session_id, const uint8_t *i
     if (candidate.host[0] == '\0' || candidate.ntp_host[0] == '\0' || candidate.tz[0] == '\0') {
         valid = false;
     }
+    cJSON_Delete(root);
+    if (valid) {
+        *out = candidate;
+    }
+    return valid;
+}
+
+/* The "custom-data" provisioning endpoint. */
+static esp_err_t mqtt_provisioning_handler(uint32_t session_id, const uint8_t *input,
+                                           ssize_t input_len, uint8_t **output,
+                                           ssize_t *output_len, void *context)
+{
+    (void)session_id;
+    (void)context;
+    bridge_settings_t candidate;
+    bool valid = parse_settings_json((const char *)input, (size_t)input_len, &candidate);
 
     esp_err_t err = valid ? save_settings(&candidate) : ESP_ERR_INVALID_ARG;
     if (err == ESP_OK) {
         s_settings = candidate;
     }
-    cJSON_Delete(root);
 
     const char *reply = err == ESP_OK ? "{\"status\":\"ok\"}" :
                                         "{\"status\":\"invalid\"}";
@@ -649,6 +663,190 @@ static void ota_command(const char *data, int len)
     }
 }
 
+/* Settings changes over MQTT.
+ *
+ * Without this the broker, its credentials, the NTP host and the timezone can
+ * only be set at provisioning time: the custom-data endpoint stops answering
+ * once Wi-Fi credentials exist, and OTA deliberately preserves NVS. Changing
+ * any of them otherwise means holding BOOT to factory-reset, which means
+ * opening the console.
+ *
+ * Trial-and-confirm, the same shape as the OTA path above and for the same
+ * reason. A host that turns out to be unreachable would stranded the board
+ * exactly where it cannot be reached to fix it. So the previous settings are
+ * kept alongside the new ones, a trial flag is set, and the board reboots;
+ * only an MQTT connect clears the flag. If none arrives within
+ * CONFIG_TRIAL_SECONDS the old settings go back and the board reboots again,
+ * so the worst a wrong payload costs is a couple of minutes.
+ *
+ * This is not an access control boundary. Anyone who can publish here can
+ * already publish to em3378d/ota and run arbitrary code on the board; both are
+ * restricted at the broker or not at all.
+ */
+#define CONFIG_TRIAL_SECONDS 120
+
+static char s_config_payload[512];
+static volatile bool s_config_running;
+static volatile bool s_config_trial;
+static volatile bool s_config_confirmed;
+
+static void config_status(const char *text)
+{
+    if (s_mqtt) {
+        esp_mqtt_client_publish(s_mqtt, MQTT_CONFIG_STATUS_TOPIC, text, 0, 1, 0);
+    }
+}
+
+/* The backup is a struct blob rather than six keys: it is written and read by
+ * one firmware build within a couple of minutes of itself, so the layout
+ * cannot change underneath it, and one key keeps the restore atomic. */
+static esp_err_t config_trial_arm(const bridge_settings_t *previous)
+{
+    nvs_handle_t nvs = 0;
+    esp_err_t err = nvs_open("weather", NVS_READWRITE, &nvs);
+    if (err == ESP_OK) err = nvs_set_blob(nvs, "prev", previous, sizeof(*previous));
+    if (err == ESP_OK) err = nvs_set_u8(nvs, "cfg_trial", 1);
+    if (err == ESP_OK) err = nvs_commit(nvs);
+    if (nvs) nvs_close(nvs);
+    return err;
+}
+
+static void config_trial_disarm(void)
+{
+    nvs_handle_t nvs = 0;
+    if (nvs_open("weather", NVS_READWRITE, &nvs) != ESP_OK) {
+        return;
+    }
+    nvs_erase_key(nvs, "cfg_trial");
+    nvs_erase_key(nvs, "prev");
+    nvs_commit(nvs);
+    nvs_close(nvs);
+}
+
+static bool config_trial_armed(void)
+{
+    nvs_handle_t nvs = 0;
+    uint8_t flag = 0;
+    if (nvs_open("weather", NVS_READONLY, &nvs) != ESP_OK) {
+        return false;
+    }
+    nvs_get_u8(nvs, "cfg_trial", &flag);
+    nvs_close(nvs);
+    return flag != 0;
+}
+
+/* Called on every MQTT connect; does nothing unless this boot is on trial. */
+static void config_confirm_if_pending(void)
+{
+    if (!s_config_trial || s_config_confirmed) {
+        return;
+    }
+    s_config_confirmed = true;
+    config_trial_disarm();
+    ESP_LOGW(TAG, "settings confirmed: broker reachable at %s:%u",
+             s_settings.host, (unsigned)s_settings.port);
+    config_status("confirmed");
+}
+
+static void config_trial_task(void *argument)
+{
+    (void)argument;
+    for (int i = 0; i < CONFIG_TRIAL_SECONDS && !s_config_confirmed; i++) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    if (!s_config_confirmed) {
+        bridge_settings_t previous;
+        size_t size = sizeof(previous);
+        nvs_handle_t nvs = 0;
+        bool restored = false;
+        if (nvs_open("weather", NVS_READONLY, &nvs) == ESP_OK) {
+            restored = nvs_get_blob(nvs, "prev", &previous, &size) == ESP_OK &&
+                       size == sizeof(previous);
+            nvs_close(nvs);
+        }
+        ESP_LOGE(TAG, "no broker within %d s; %s", CONFIG_TRIAL_SECONDS,
+                 restored ? "restoring previous settings"
+                          : "no backup readable, falling back to built-in defaults");
+        if (restored) {
+            save_settings(&previous);
+            config_trial_disarm();
+        } else {
+            /* Nothing to go back to, and rebooting into settings that have
+             * just failed with the trial disarmed would strand the board for
+             * good -- the one outcome this whole path exists to avoid. Erase
+             * the namespace instead so load_settings() falls back to the
+             * compile-time defaults, which are at least a known target. */
+            nvs_handle_t erase = 0;
+            if (nvs_open("weather", NVS_READWRITE, &erase) == ESP_OK) {
+                nvs_erase_all(erase);
+                nvs_commit(erase);
+                nvs_close(erase);
+            }
+        }
+        esp_restart();
+    }
+    vTaskDelete(NULL);
+}
+
+static void config_task(void *argument)
+{
+    (void)argument;
+    bridge_settings_t candidate;
+    if (!parse_settings_json(s_config_payload, strlen(s_config_payload), &candidate)) {
+        ESP_LOGW(TAG, "invalid config payload ignored");
+        config_status("invalid");
+    } else if (memcmp(&candidate, &s_settings, sizeof(candidate)) == 0) {
+        config_status("unchanged");
+    } else if (config_trial_arm(&s_settings) != ESP_OK ||
+               save_settings(&candidate) != ESP_OK) {
+        ESP_LOGE(TAG, "could not store new settings");
+        config_trial_disarm();
+        config_status("write failed");
+    } else {
+        ESP_LOGW(TAG, "settings written, restarting on trial: %s:%u",
+                 candidate.host, (unsigned)candidate.port);
+        config_status("accepted, restarting");
+        vTaskDelay(pdMS_TO_TICKS(1000)); /* let the status publish leave */
+        esp_restart();
+    }
+    s_config_running = false;
+    vTaskDelete(NULL);
+}
+
+static void config_command(const char *data, int len)
+{
+    if (s_config_running) {
+        ESP_LOGW(TAG, "config change already in progress, command ignored");
+        return;
+    }
+    while (len > 0 && isspace((unsigned char)data[len - 1])) {
+        len--;
+    }
+    if (len <= 0) {
+        /* Our own retained-clear coming back; publishing anything here would
+         * have the two of us clearing the topic at each other. */
+        return;
+    }
+    /* Clear the retained copy before acting on it, and while the broker that
+     * holds it is still the one we are talking to. After the reboot we may be
+     * pointed somewhere else entirely, and a retained command left behind
+     * would re-trial on every boot. */
+    esp_mqtt_client_publish(s_mqtt, MQTT_CONFIG_TOPIC, "", 0, 1, 1);
+    if ((size_t)len >= sizeof(s_config_payload)) {
+        ESP_LOGW(TAG, "config payload too long (%d bytes)", len);
+        config_status("payload too long");
+        return;
+    }
+    memcpy(s_config_payload, data, (size_t)len);
+    s_config_payload[len] = '\0';
+    s_config_running = true;
+    if (xTaskCreate(config_task, "config", 4096, NULL, 5, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "could not start config task");
+        config_status("no memory for config task");
+        s_config_running = false;
+    }
+}
+
 static bool topic_is(esp_mqtt_event_handle_t event, const char *topic)
 {
     return event->topic_len == (int)strlen(topic) &&
@@ -666,8 +864,10 @@ static void mqtt_event_handler(void *argument, esp_event_base_t base,
         esp_mqtt_client_publish(s_mqtt, MQTT_STATUS_TOPIC, "online", 0, 1, 1);
         esp_mqtt_client_subscribe(s_mqtt, MQTT_FORECAST_TOPIC, 1);
         esp_mqtt_client_subscribe(s_mqtt, MQTT_OTA_TOPIC, 1);
+        esp_mqtt_client_subscribe(s_mqtt, MQTT_CONFIG_TOPIC, 1);
         publish_discovery();
         ota_confirm_if_pending();
+        config_confirm_if_pending();
         ESP_LOGI(TAG, "MQTT connected");
     } else if (event_id == MQTT_EVENT_DISCONNECTED) {
         s_mqtt_connected = false;
@@ -682,6 +882,8 @@ static void mqtt_event_handler(void *argument, esp_event_base_t base,
         }
     } else if (event_id == MQTT_EVENT_DATA && topic_is(event, MQTT_OTA_TOPIC)) {
         ota_command(event->data, event->data_len);
+    } else if (event_id == MQTT_EVENT_DATA && topic_is(event, MQTT_CONFIG_TOPIC)) {
+        config_command(event->data, event->data_len);
     }
 }
 
@@ -794,6 +996,15 @@ void weather_bridge_start(bool barometer_present,
     };
     gpio_config(&button);
     xTaskCreate(factory_reset_task, "factory_reset", 3072, NULL, 3, NULL);
+
+    /* Booted into settings that have not proved themselves yet: start the
+     * clock that puts the old ones back if no broker turns up. */
+    s_config_trial = config_trial_armed();
+    if (s_config_trial) {
+        ESP_LOGW(TAG, "settings on trial, %d s to reach %s", CONFIG_TRIAL_SECONDS,
+                 s_settings.host);
+        xTaskCreate(config_trial_task, "config_trial", 3072, NULL, 3, NULL);
+    }
 
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());

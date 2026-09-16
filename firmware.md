@@ -109,18 +109,41 @@ Assistant republishes to the retained `em3378d/forecast` topic.
 
 ### Changing the settings later
 
-There is no way to. The `custom-data` endpoint exists only while the
-provisioning manager is running, and the manager only runs when no Wi-Fi
-credentials are stored. Once provisioned, the firmware deinitializes it and
-connects directly. `esp_prov.py --reprov` cannot reach a device that is no
-longer advertising.
+Publish the same JSON the provisioning endpoint takes to `em3378d/config`:
 
-Changing anything therefore means a factory reset: hold the ESP's BOOT button
-for five seconds while the firmware is running, which clears both the Wi-Fi
-credentials and the `weather` namespace and reboots into provisioning. With
-the board mounted inside the console that means opening the case, so it is
-worth getting the settings right the first time. Note that OTA does not help
-here: an update preserves NVS, by design.
+    mosquitto_pub -h ha -t em3378d/config -r \
+        -m '{"host":"ha.lan.reactor.de","ntp":"mushroom.lan.reactor.de"}'
+
+Any subset of `host`, `port`, `username`, `password`, `ntp`, `tz`; omitted keys
+keep their current value. Both paths share one parser, so what the provisioning
+endpoint accepts is exactly what this accepts.
+
+**The change is on trial until it reaches a broker.** The previous settings are
+kept alongside the new ones, a trial flag is set, and the board reboots into
+them. Only a successful MQTT connect clears the flag. If none arrives within
+120 seconds the old settings go back and the board reboots again -- the same
+shape as the OTA rollback above, and for the same reason: a broker that turns
+out to be unreachable would otherwise strand the board in the one state where
+it cannot be told anything. If the backup itself cannot be read, the namespace
+is erased so the compile-time defaults apply, rather than rebooting into
+settings already known to fail.
+
+Publish it **retained**, as with OTA; the firmware clears the retained copy
+before acting, while the old broker is still the one it is talking to.
+
+Outcomes appear on `em3378d/config/status`: `accepted, restarting` then
+`confirmed`, or `invalid`, `unchanged`, `payload too long`, `write failed`.
+
+**This is not an access control boundary.** Anyone who can publish here can
+already publish to `em3378d/ota` and run arbitrary code on the board. Restrict
+both at the broker -- see the note under [OTA](#ota).
+
+The fallback is still a factory reset: hold the ESP's BOOT button for five
+seconds while the firmware is running, which clears both the Wi-Fi credentials
+and the `weather` namespace and reboots into provisioning. With the board
+mounted inside the console that means opening the case. Note that OTA alone
+does not help: an update preserves NVS, by design, which is why the config
+topic exists.
 
 ## MQTT
 
@@ -131,6 +154,8 @@ here: an update preserves NVS, by design.
 | `em3378d/status` | out, retained | `online`/`offline` availability, with a last-will |
 | `em3378d/ota` | in, retained | image URL, see [OTA](#ota) |
 | `em3378d/ota/status` | out | OTA progress and outcome |
+| `em3378d/config` | in, retained | settings change, see [Changing the settings later](#changing-the-settings-later) |
+| `em3378d/config/status` | out | outcome of a settings change |
 | `homeassistant/sensor/em3378d/...`, `homeassistant/binary_sensor/em3378d/...` | out, retained | MQTT discovery documents |
 
 ### The forecast payload
