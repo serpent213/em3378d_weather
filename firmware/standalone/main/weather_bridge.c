@@ -40,6 +40,8 @@
 #define MQTT_OTA_STATUS_TOPIC "em3378d/ota/status"
 #define MQTT_CONFIG_TOPIC "em3378d/config"
 #define MQTT_CONFIG_STATUS_TOPIC "em3378d/config/status"
+#define MQTT_DEBUG_TOPIC "em3378d/debug"
+#define DEBUG_COMMAND_MAX 192
 #define PROVISIONING_POP "em3378d"
 #define RESET_BUTTON GPIO_NUM_9
 
@@ -65,6 +67,7 @@ static bool s_mqtt_connected;
 static esp_mqtt_client_handle_t s_mqtt;
 static esp_netif_t *s_netif;
 static weather_bridge_link_callback_t s_link_callback;
+static weather_bridge_debug_callback_t s_debug_callback;
 
 static bool json_number(const cJSON *object, const char *name, double *value)
 {
@@ -853,6 +856,33 @@ static bool topic_is(esp_mqtt_event_handle_t event, const char *topic)
            memcmp(event->topic, topic, (size_t)event->topic_len) == 0;
 }
 
+/* Debug commands are one-shot. A retained one would be replayed on every
+ * reconnect -- `restart` would loop -- so it is cleared and not acted on. The
+ * empty payload of that clearing comes back here too and is dropped as well. */
+static void debug_command(esp_mqtt_event_handle_t event)
+{
+    if (event->data_len <= 0) {
+        return;
+    }
+    if (event->retain) {
+        ESP_LOGW(TAG, "retained debug command cleared, not run");
+        esp_mqtt_client_publish(s_mqtt, MQTT_DEBUG_TOPIC, "", 0, 1, 1);
+        return;
+    }
+    if (event->current_data_offset != 0 || event->data_len != event->total_data_len ||
+        event->data_len >= DEBUG_COMMAND_MAX) {
+        ESP_LOGW(TAG, "debug command too long, ignored");
+        return;
+    }
+    if (!s_debug_callback) {
+        return;
+    }
+    char command[DEBUG_COMMAND_MAX];
+    memcpy(command, event->data, (size_t)event->data_len);
+    command[event->data_len] = '\0';
+    s_debug_callback(command);
+}
+
 static void mqtt_event_handler(void *argument, esp_event_base_t base,
                                int32_t event_id, void *event_data)
 {
@@ -865,6 +895,7 @@ static void mqtt_event_handler(void *argument, esp_event_base_t base,
         esp_mqtt_client_subscribe(s_mqtt, MQTT_FORECAST_TOPIC, 1);
         esp_mqtt_client_subscribe(s_mqtt, MQTT_OTA_TOPIC, 1);
         esp_mqtt_client_subscribe(s_mqtt, MQTT_CONFIG_TOPIC, 1);
+        esp_mqtt_client_subscribe(s_mqtt, MQTT_DEBUG_TOPIC, 1);
         publish_discovery();
         ota_confirm_if_pending();
         config_confirm_if_pending();
@@ -884,6 +915,8 @@ static void mqtt_event_handler(void *argument, esp_event_base_t base,
         ota_command(event->data, event->data_len);
     } else if (event_id == MQTT_EVENT_DATA && topic_is(event, MQTT_CONFIG_TOPIC)) {
         config_command(event->data, event->data_len);
+    } else if (event_id == MQTT_EVENT_DATA && topic_is(event, MQTT_DEBUG_TOPIC)) {
+        debug_command(event);
     }
 }
 
@@ -1187,4 +1220,19 @@ int weather_bridge_rssi(void)
 {
     wifi_ap_record_t access_point;
     return esp_wifi_sta_get_ap_info(&access_point) == ESP_OK ? access_point.rssi : -127;
+}
+
+void weather_bridge_set_debug_callback(weather_bridge_debug_callback_t callback)
+{
+    s_debug_callback = callback;
+}
+
+bool weather_bridge_debug_publish(const char *subtopic, const char *payload)
+{
+    if (!s_mqtt || !s_mqtt_connected || !subtopic || !payload) {
+        return false;
+    }
+    char topic[64];
+    snprintf(topic, sizeof(topic), MQTT_DEBUG_TOPIC "/%s", subtopic);
+    return esp_mqtt_client_publish(s_mqtt, topic, payload, 0, 1, 0) >= 0;
 }

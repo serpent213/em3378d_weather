@@ -30,4 +30,13 @@ int weather_bridge_rssi(void);
 bool weather_bridge_ssid(char *out, size_t size);
 bool weather_bridge_ip_info(char *ip, char *netmask, char *gateway, size_t size);
 
+/* Debugging over MQTT (firmware.md, "Debugging over MQTT"). The callback gets
+ * every command published to em3378d/debug, NUL-terminated, in the MQTT task:
+ * it must copy the text and return. */
+typedef void (*weather_bridge_debug_callback_t)(const char *command);
+void weather_bridge_set_debug_callback(weather_bridge_debug_callback_t callback);
+/* Publish to em3378d/debug/<subtopic>, QoS 1, never retained. False when the
+ * broker is not reachable. */
+bool weather_bridge_debug_publish(const char *subtopic, const char *payload);
+
 #endif

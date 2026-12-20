@@ -77,7 +77,7 @@ of the original traffic and is answered as the cloud answered it.
 
 ## Doing this yourself
 
-You need an ESP32-C6 board, ESP-IDF 6.0, an MQTT broker, Home Assistant, a
+You need an ESP32-C6 board, ESP-IDF 6.1, an MQTT broker, Home Assistant, a
 soldering iron with hot air for the module, and a console of the same
 generation. There are several rebrands of this hardware; the way to tell is to
 open it and compare against the [photos](photos/): a `WIFI MODEL` footprint
@@ -96,7 +96,8 @@ catches a wrong URL but is not a security measure – the name lives in the
 image, so anything can claim it. The trust boundary is the broker. On a network
 where that is not good enough, give the broker credentials and an ACL on
 `em3378d/ota`, and see the OTA section of [firmware.md](firmware.md) before
-copying this pattern.
+copying this pattern. The same goes for `em3378d/debug`, which can inject
+bytes toward the console and reboot the board.
 
 ## Status
 

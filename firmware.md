@@ -16,8 +16,10 @@ back through MQTT discovery.
   assignments in the [wiring table](hardware.md#the-replacement) are adjusted:
   the firmware expects a WS2812 on GPIO8 and the BOOT button on GPIO9, which
   is the common layout.
-- ESP-IDF 6.0. The firmware was built and verified with 6.0.2; the managed
-  components it pulls in are listed in
+- ESP-IDF 6.1. The firmware is built with 6.1.1 (6.0.2 until December 2026;
+  a board flashed back then keeps its 6.0.2 bootloader, since OTA replaces
+  only the app, and ESP-IDF keeps newer apps compatible with older
+  bootloaders). The managed components it pulls in are listed in
   [`main/idf_component.yml`](firmware/standalone/main/idf_component.yml) and
   resolve to `cjson 1.7.19`, `led_strip 3.0.3`, `mqtt 1.1.0`, and
   `network_provisioning 1.2.4`.
@@ -47,7 +49,9 @@ reappear.
 
 The same USB port also accepts two debugging commands, `dump` (print the RAM
 ring of every UART, AT, pin and state event) and `tx <hex bytes>` (inject a
-frame toward the console), and prints a summary line every ten seconds. This is
+frame toward the console), and prints a summary line every ten seconds. Once
+the board is mounted, the same information is available over MQTT; see
+[Debugging over MQTT](#debugging-over-mqtt). This is
 useful while bringing a console up and noise afterwards; `idf.py menuconfig`,
 "EM3378D bridge", turns it off.
 
@@ -156,6 +160,8 @@ topic exists.
 | `em3378d/ota/status` | out | OTA progress and outcome |
 | `em3378d/config` | in, retained | settings change, see [Changing the settings later](#changing-the-settings-later) |
 | `em3378d/config/status` | out | outcome of a settings change |
+| `em3378d/debug` | in, not retained | debugging command, see [Debugging over MQTT](#debugging-over-mqtt) |
+| `em3378d/debug/status`, `em3378d/debug/log` | out | answers to debugging commands only |
 | `homeassistant/sensor/em3378d/...`, `homeassistant/binary_sensor/em3378d/...` | out, retained | MQTT discovery documents |
 
 ### The forecast payload
@@ -363,6 +369,54 @@ answered, a stalled handshake rather than a healthy link.
 
 The alternation during a fetch is deliberate: on a weak link a chunk can take a
 long time, and a static colour cannot be told apart from a hung board.
+
+## Debugging over MQTT
+
+For a board inside the console, where the USB port cannot be reached. Publish a
+command to `em3378d/debug`, **not** retained:
+
+    mosquitto_sub -h ha -t 'em3378d/debug/#' -v &
+    mosquitto_pub -h ha -t em3378d/debug -m status
+
+| Command | Effect |
+|---|---|
+| `status` | one JSON document on `em3378d/debug/status` |
+| `dump` | the event log on `em3378d/debug/log`, in messages of up to 3.5 kB |
+| `tx <hex bytes>` | inject bytes toward the console, as on USB |
+| `module-reset [ms]` | act out a module restart: nReady and nLink high for `ms` (default 80, the same as on `AT+Z`), then low again |
+| `restart` | reboot the bridge |
+
+Anything else is answered with the list of commands. Replies other than the
+status document go to `em3378d/debug/log`.
+
+Nothing is published unasked: there is no timer and no mode to leave switched
+on. For a series, poll from the host:
+
+    while sleep 60; do mosquitto_pub -h ha -t em3378d/debug -m status; done
+
+A retained command is cleared and not run, since it would run again on every
+reconnect and `restart` would loop.
+
+The status document holds the firmware version, uptime and reset reason
+(`power-on`, `brownout`, `software`, `panic`, a watchdog, ...); the UART state
+(`data`, `wait_a`, `at`); bytes and chunks received, bytes sent, and the
+seconds since the last byte, the last frame and the last sensor upload
+(`null` for never); a count of each frame type the console sent; the number of
+`+++` escapes and AT lines, and the last AT line; the levels the bridge drives
+on nReady and nLink; whether Wi-Fi is up, its RSSI, and whether a forecast
+document has arrived; free and minimum free heap; and the event-log totals.
+The counters are kept from boot whether or not anyone asks.
+
+`dump` sends two sections. The first 64 events after boot are kept apart from
+the 256-event ring, because steady console traffic wraps the ring within
+minutes and the boot sequence is usually what matters. RX and TX chunks that
+are entirely printable, AT traffic and `+++`, are shown as quoted strings
+with CR and LF escaped; binary frames as hex. The USB `dump` prints events the
+same way.
+
+Remember that an OTA reboots the bridge but not the console: right after an
+update, `status` and `dump` show what a console that has been running all
+along is doing.
 
 ## OTA
 

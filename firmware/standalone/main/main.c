@@ -26,12 +26,17 @@
  * two commands:
  *   dump
  *   tx aa 3c ... 3e
+ *
+ * The same ring, a copy of its first events after boot, and a set of link
+ * counters can be read over MQTT on request; see the "Debugging over MQTT"
+ * block near the end of this file. Nothing there publishes unasked.
  */
 
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "driver/gpio.h"
@@ -39,11 +44,15 @@
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "bmp388.h"
+#include "cJSON.h"
 #include "em3378d_protocol.h"
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "led_strip.h"
@@ -68,6 +77,14 @@ static const char *TAG = "console";
 
 #define RAMLOG_SLOTS        256
 #define RAMLOG_PAYLOAD      160
+/* The ring wraps within minutes of steady traffic, losing the boot sequence,
+ * which is usually what is wanted; the first events are kept apart. */
+#define RAMLOG_HEAD         64
+/* One formatted event: time, kind, and 160 payload bytes as hex. */
+#define RAMLOG_LINE_MAX     512
+
+#define DEBUG_CMD_MAX       192
+#define DEBUG_OUT_MAX       3584
 
 #define RL_RX               'R'
 #define RL_TX               'T'
@@ -107,6 +124,31 @@ static size_t s_last_response_len;
 static SemaphoreHandle_t s_log_mu;
 static bmp388_t s_bmp388;
 static bool s_wifi_connected;
+
+/* Link counters, kept all the time and published only on request ("status").
+ * Written by the UART task and read unlocked by the debug task, so a reading
+ * can mix values from a moment apart, which is good enough for counters. */
+typedef struct {
+    uint32_t rx_bytes;
+    uint32_t rx_chunks;
+    uint32_t tx_bytes;
+    uint32_t escapes;
+    uint32_t at_lines;
+    uint32_t last_rx_ms;      /* 0 = never */
+    uint32_t last_frame_ms;
+    uint32_t last_upload_ms;
+    uint32_t frames[EM3378D_REQUEST_POLL + 1];
+} link_stats_t;
+
+static link_stats_t s_stats;
+static char s_last_at[48];                /* under s_log_mu */
+static ramlog_ev_t s_head[RAMLOG_HEAD];   /* under s_log_mu */
+static uint16_t s_head_n;
+static int s_nready_level = 1;
+static int s_nlink_level = 1;
+/* Set by the debug task, carried out by the UART task: hold time in ms. */
+static volatile uint32_t s_module_reset_ms;
+static QueueHandle_t s_debug_queue;
 
 static void mcu_write(const void *data, size_t len);
 
@@ -157,6 +199,9 @@ static void ramlog_add(uint8_t kind, const void *data, size_t len)
     }
     s_log_total++;
     s_log_last_ms = ev.t_ms;
+    if (s_head_n < RAMLOG_HEAD) {
+        s_head[s_head_n++] = ev;
+    }
     xSemaphoreGive(s_log_mu);
 }
 
@@ -173,7 +218,6 @@ static void ramlog_addf(uint8_t kind, const char *fmt, ...)
     ramlog_add(kind, buf, (size_t)((n < (int)sizeof(buf)) ? n : (int)sizeof(buf) - 1));
 }
 
-#if CONFIG_EM3378D_USB_CONSOLE
 static const char *rl_kind_name(uint8_t kind)
 {
     switch (kind) {
@@ -186,18 +230,62 @@ static const char *rl_kind_name(uint8_t kind)
     }
 }
 
-static void ramlog_print_one(const ramlog_ev_t *e)
+/* RX/TX chunks that are entirely printable (AT traffic, +++) are shown as a
+ * quoted string with CR/LF escaped; binary frames as hex. */
+static bool rl_is_text(const ramlog_ev_t *e)
 {
-    printf("%7lu %s ", (unsigned long)e->t_ms, rl_kind_name(e->kind));
-    if (e->kind == RL_AT || e->kind == RL_NOTE || e->kind == RL_PIN) {
-        fwrite(e->data, 1, e->len, stdout);
-        putchar('\n');
-        return;
+    if (e->len == 0) {
+        return false;
     }
     for (int i = 0; i < e->len; i++) {
-        printf("%02x%s", e->data[i], (i + 1 < e->len) ? " " : "");
+        uint8_t c = e->data[i];
+        if (!(c == '\r' || c == '\n' || (c >= 0x20 && c < 0x7f))) {
+            return false;
+        }
     }
-    putchar('\n');
+    return true;
+}
+
+static void ramlog_format_one(const ramlog_ev_t *e, char *out, size_t size)
+{
+    size_t pos = 0;
+#define RL_APPEND(...)                                                        \
+    do {                                                                      \
+        if (pos < size) {                                                     \
+            int w_ = snprintf(out + pos, size - pos, __VA_ARGS__);            \
+            pos += w_ > 0 ? (size_t)w_ : 0;                                   \
+        }                                                                     \
+    } while (0)
+    RL_APPEND("%7lu %s ", (unsigned long)e->t_ms, rl_kind_name(e->kind));
+    if (e->kind == RL_AT || e->kind == RL_NOTE || e->kind == RL_PIN) {
+        RL_APPEND("%.*s", e->len, (const char *)e->data);
+    } else if (rl_is_text(e)) {
+        RL_APPEND("\"");
+        for (int i = 0; i < e->len; i++) {
+            uint8_t c = e->data[i];
+            if (c == '\r') {
+                RL_APPEND("\\r");
+            } else if (c == '\n') {
+                RL_APPEND("\\n");
+            } else {
+                RL_APPEND("%c", c);
+            }
+        }
+        RL_APPEND("\"");
+    } else {
+        for (int i = 0; i < e->len; i++) {
+            RL_APPEND("%02x%s", e->data[i], (i + 1 < e->len) ? " " : "");
+        }
+    }
+#undef RL_APPEND
+}
+
+#if CONFIG_EM3378D_USB_CONSOLE
+static void ramlog_print_one(const ramlog_ev_t *e)
+{
+    char line[RAMLOG_LINE_MAX];
+    ramlog_format_one(e, line, sizeof(line));
+    puts(line);
 }
 
 static void ramlog_dump(const char *why)
@@ -291,7 +379,6 @@ static void ramlog_init(void)
     ramlog_addf(RL_NOTE, "ramlog start slots=%d payload=%d", RAMLOG_SLOTS, RAMLOG_PAYLOAD);
 }
 
-#if CONFIG_EM3378D_USB_CONSOLE
 static int hex_nibble(uint8_t c)
 {
     if (c >= '0' && c <= '9') {
@@ -304,6 +391,32 @@ static int hex_nibble(uint8_t c)
     return -1;
 }
 
+/* Space-separated two-digit hex bytes, as `tx` takes them on USB and MQTT. */
+static bool parse_hex_bytes(const char *p, uint8_t *out, size_t cap, size_t *len)
+{
+    *len = 0;
+    while (*p) {
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        if (*p == '\0') {
+            break;
+        }
+        int hi = hex_nibble((uint8_t)p[0]);
+        int lo = hi < 0 ? -1 : hex_nibble((uint8_t)p[1]);
+        if (hi < 0 || lo < 0 || *len == cap) {
+            return false;
+        }
+        out[(*len)++] = (uint8_t)((hi << 4) | lo);
+        p += 2;
+        if (*p && *p != ' ' && *p != '\t') {
+            return false;
+        }
+    }
+    return *len > 0;
+}
+
+#if CONFIG_EM3378D_USB_CONSOLE
 static void usb_handle_line(char *line)
 {
     while (*line == ' ' || *line == '\t') {
@@ -323,29 +436,8 @@ static void usb_handle_line(char *line)
 
     uint8_t data[FRAME_MAX];
     size_t len = 0;
-    char *p = line + 3;
-    while (*p) {
-        while (*p == ' ' || *p == '\t') {
-            p++;
-        }
-        if (*p == '\0') {
-            break;
-        }
-        int hi = hex_nibble((uint8_t)p[0]);
-        int lo = hex_nibble((uint8_t)p[1]);
-        if (hi < 0 || lo < 0 || len == sizeof(data)) {
-            printf("invalid tx; use space-separated two-digit hex bytes\n");
-            return;
-        }
-        data[len++] = (uint8_t)((hi << 4) | lo);
-        p += 2;
-        if (*p && *p != ' ' && *p != '\t') {
-            printf("invalid tx; use space-separated two-digit hex bytes\n");
-            return;
-        }
-    }
-    if (len == 0) {
-        printf("invalid tx; no bytes supplied\n");
+    if (!parse_hex_bytes(line + 3, data, sizeof(data), &len)) {
+        printf("invalid tx; use space-separated two-digit hex bytes\n");
         return;
     }
 
@@ -440,6 +532,20 @@ static void led_init(void)
     led_strip_clear(s_led);
 }
 
+static void nready_set(int level)
+{
+    gpio_set_level(PIN_NREADY, level);
+    s_nready_level = level;
+}
+
+/* The bare Lierda module manual says high means linked, but the installed
+ * station interface was verified live: GPIO11 low makes the icon solid. */
+static void nlink_set(bool associated)
+{
+    s_nlink_level = associated ? 0 : 1;
+    gpio_set_level(PIN_NLINK, s_nlink_level);
+}
+
 static void lierda_pins_init(void)
 {
     gpio_config_t io = {
@@ -450,21 +556,14 @@ static void lierda_pins_init(void)
         .intr_type = GPIO_INTR_DISABLE,
     };
     ESP_ERROR_CHECK(gpio_config(&io));
-    gpio_set_level(PIN_NREADY, 1);
-    gpio_set_level(PIN_NLINK, 1);
+    nready_set(1);
+    nlink_set(false);
     ramlog_addf(RL_PIN, "nReady=1 nLink=1 (reset)");
-}
-
-/* The bare Lierda module manual says high means linked, but the installed
- * station interface was verified live: GPIO11 low makes the icon solid. */
-static void nlink_set(bool associated)
-{
-    gpio_set_level(PIN_NLINK, associated ? 0 : 1);
 }
 
 static void lierda_pins_module_up(void)
 {
-    gpio_set_level(PIN_NREADY, 0);
+    nready_set(0);
     nlink_set(false);
     ramlog_addf(RL_PIN, "nReady=0 nLink=1 (module up, associating)");
     ESP_LOGI(TAG, "nReady=0 nLink=1 (module up, associating)");
@@ -510,6 +609,7 @@ static void dump_hex(const char *prefix, const uint8_t *data, int len)
 
 static void mcu_write(const void *data, size_t len)
 {
+    s_stats.tx_bytes += len;
     ramlog_add(RL_TX, data, len);
     dump_hex("tx", (const uint8_t *)data, (int)len);
     uart_write_bytes(MCU_UART, data, len);
@@ -524,6 +624,7 @@ static void mcu_write_str(const char *s)
 static void enter_wait_a(void)
 {
     s_state = ST_WAIT_A;
+    s_stats.escapes++;
     s_wait_a_deadline_us = esp_timer_get_time() + 3000000;
     ramlog_addf(RL_NOTE, "state WAIT_A, sent 'a'");
     mcu_write("a", 1);
@@ -555,6 +656,24 @@ static void str_upper(char *s)
     }
 }
 
+/* What the console sees when the module restarts: nReady and nLink high for
+ * `hold_ms`, then the module coming up and, with Wi-Fi up, associating. Used
+ * for AT+Z and, with a chosen hold time, by `module-reset` over MQTT. */
+static void fake_module_reboot(uint32_t hold_ms, const char *why)
+{
+    s_status_reply_index = 0;
+    s_last_response_len = 0;
+    nready_set(1);
+    nlink_set(false);
+    ramlog_addf(RL_PIN, "nReady=1 nLink=1 (%s)", why);
+    vTaskDelay(pdMS_TO_TICKS(hold_ms));
+    lierda_pins_module_up();
+    if (s_wifi_connected) {
+        lierda_pins_associated();
+    }
+    enter_data();
+}
+
 /* USR/Lierda-style replies. Queries get a plausible stub so the MCU proceeds. */
 static void handle_at_line(char *line)
 {
@@ -571,6 +690,12 @@ static void handle_at_line(char *line)
 
     ramlog_add(RL_AT, line, n);
     ESP_LOGI(TAG, "AT << %s", line);
+    s_stats.at_lines++;
+    if (s_log_mu) {
+        xSemaphoreTake(s_log_mu, portMAX_DELAY);
+        snprintf(s_last_at, sizeof(s_last_at), "%s", line);
+        xSemaphoreGive(s_log_mu);
+    }
 
     char up[AT_LINE_MAX];
     strncpy(up, line, sizeof(up) - 1);
@@ -591,17 +716,7 @@ static void handle_at_line(char *line)
         mcu_write_str("+ok\r\n\r\n");
         ramlog_addf(RL_NOTE, "AT+Z fake module reboot");
         ESP_LOGI(TAG, "AT+Z: fake module reboot");
-        s_status_reply_index = 0;
-        s_last_response_len = 0;
-        gpio_set_level(PIN_NREADY, 1);
-        nlink_set(false);
-        ramlog_addf(RL_PIN, "nReady=1 nLink=1 (AT+Z reset)");
-        vTaskDelay(pdMS_TO_TICKS(80));
-        lierda_pins_module_up();
-        if (s_wifi_connected) {
-            lierda_pins_associated();
-        }
-        enter_data();
+        fake_module_reboot(80, "AT+Z reset");
         return;
     }
 
@@ -693,6 +808,10 @@ static void maybe_echo_emax_frame(const uint8_t *frame, int len)
 
     dump_hex("frame", frame, len);
     kind = em3378d_classify_request(frame, (size_t)len);
+    if ((unsigned)kind < sizeof(s_stats.frames) / sizeof(s_stats.frames[0])) {
+        s_stats.frames[kind]++;
+    }
+    s_stats.last_frame_ms = now_ms();
     switch (kind) {
     case EM3378D_REQUEST_PING:
         ramlog_addf(RL_NOTE, "cloud ping reply");
@@ -743,6 +862,7 @@ static void maybe_echo_emax_frame(const uint8_t *frame, int len)
     case EM3378D_REQUEST_SENSOR_UPLOAD: {
         em3378d_sensor_upload_t upload;
         if (em3378d_decode_sensor_upload(frame, (size_t)len, &upload)) {
+            s_stats.last_upload_ms = now_ms();
             ramlog_addf(RL_NOTE, "sensor upload power=%02x wireless=%02x",
                         upload.power_status, upload.wireless_status);
             response_len = em3378d_encode_sensor_ok(frame, (size_t)len,
@@ -833,6 +953,17 @@ static void uart_logger_task(void *arg)
     while (1) {
         int n = uart_read_bytes(MCU_UART, chunk, UART_BUF, pdMS_TO_TICKS(IDLE_FLUSH_MS));
 
+        uint32_t reset_hold_ms = s_module_reset_ms;
+        if (reset_hold_ms) {
+            s_module_reset_ms = 0;
+            ESP_LOGI(TAG, "module-reset over MQTT, hold %lu ms", (unsigned long)reset_hold_ms);
+            fake_module_reboot(reset_hold_ms, "MQTT module-reset");
+            plus_run = 0;
+            line_len = 0;
+            in_frame = false;
+            frame_len = 0;
+        }
+
         if (s_state == ST_WAIT_A && esp_timer_get_time() > s_wait_a_deadline_us) {
             ramlog_addf(RL_NOTE, "WAIT_A timeout, back to DATA");
             ESP_LOGW(TAG, "no confirm 'a' within 3s, back to data");
@@ -862,6 +993,9 @@ static void uart_logger_task(void *arg)
         }
 
         ramlog_add(RL_RX, chunk, (size_t)n);
+        s_stats.rx_bytes += (uint32_t)n;
+        s_stats.rx_chunks++;
+        s_stats.last_rx_ms = now_ms();
         dump_hex("rx", chunk, n);
         led_set(0, 0, 16);
 
@@ -1006,6 +1140,298 @@ static void uart_logger_task(void *arg)
     }
 }
 
+/* ---- Debugging over MQTT ----------------------------------------------------
+ *
+ * Commands arrive on em3378d/debug (see firmware.md, "Debugging over MQTT"):
+ *
+ *   status               link counters and pin levels -> em3378d/debug/status
+ *   dump                 boot events and the ring     -> em3378d/debug/log
+ *   tx <hex bytes>       inject bytes toward the console
+ *   module-reset [ms]    nReady/nLink high for ms (default 80), as on AT+Z
+ *   restart              reboot the bridge
+ *
+ * Nothing here publishes on its own; every message answers a command. Replies
+ * to everything but `status` go to em3378d/debug/log. Commands run in their own
+ * task, so a long dump never holds up the MQTT client or the console link: the
+ * log lock is taken for one event at a time. */
+
+typedef struct {
+    char text[DEBUG_CMD_MAX];
+} debug_command_t;
+
+static char s_debug_out[DEBUG_OUT_MAX];
+static size_t s_debug_out_len;
+static bool s_debug_out_ok;
+
+static void debug_reply(const char *fmt, ...)
+{
+    char text[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof(text), fmt, ap);
+    va_end(ap);
+    weather_bridge_debug_publish("log", text);
+}
+
+static void debug_out_flush(void)
+{
+    if (s_debug_out_len && s_debug_out_ok &&
+        !weather_bridge_debug_publish("log", s_debug_out)) {
+        s_debug_out_ok = false;
+    }
+    s_debug_out_len = 0;
+    s_debug_out[0] = '\0';
+}
+
+/* Lines are packed into messages of up to DEBUG_OUT_MAX bytes. */
+static void debug_out_line(const char *line)
+{
+    size_t n = strlen(line);
+    if (n > sizeof(s_debug_out) - 2) {
+        n = sizeof(s_debug_out) - 2;
+    }
+    if (s_debug_out_len + n + 2 > sizeof(s_debug_out)) {
+        debug_out_flush();
+    }
+    memcpy(s_debug_out + s_debug_out_len, line, n);
+    s_debug_out_len += n;
+    s_debug_out[s_debug_out_len++] = '\n';
+    s_debug_out[s_debug_out_len] = '\0';
+}
+
+static void debug_dump(void)
+{
+    char line[RAMLOG_LINE_MAX];
+    ramlog_ev_t ev;
+
+    xSemaphoreTake(s_log_mu, portMAX_DELAY);
+    uint16_t head_n = s_head_n;
+    uint16_t n = s_log_n;
+    uint32_t total = s_log_total;
+    uint32_t dropped = s_log_dropped;
+    xSemaphoreGive(s_log_mu);
+
+    s_debug_out_len = 0;
+    s_debug_out_ok = true;
+    snprintf(line, sizeof(line),
+             "== dump t=%lums head=%u/%d ring=%u/%d total=%lu dropped=%lu",
+             (unsigned long)now_ms(), (unsigned)head_n, RAMLOG_HEAD,
+             (unsigned)n, RAMLOG_SLOTS, (unsigned long)total, (unsigned long)dropped);
+    debug_out_line(line);
+
+    debug_out_line("== first events after boot");
+    for (uint16_t i = 0; i < head_n && s_debug_out_ok; i++) {
+        xSemaphoreTake(s_log_mu, portMAX_DELAY);
+        ev = s_head[i];
+        xSemaphoreGive(s_log_mu);
+        ramlog_format_one(&ev, line, sizeof(line));
+        debug_out_line(line);
+    }
+
+    /* Event number `seq` (counting from boot) lives in slot seq % RAMLOG_SLOTS
+     * until RAMLOG_SLOTS newer ones have been added. The ring keeps moving
+     * while it is read; events overwritten before their turn are counted. */
+    debug_out_line("== ring, oldest first");
+    unsigned overwritten = 0;
+    for (uint32_t seq = total - n; seq != total && s_debug_out_ok; seq++) {
+        bool gone;
+        xSemaphoreTake(s_log_mu, portMAX_DELAY);
+        gone = s_log_total - seq > RAMLOG_SLOTS;
+        if (!gone) {
+            ev = s_log[seq % RAMLOG_SLOTS];
+        }
+        xSemaphoreGive(s_log_mu);
+        if (gone) {
+            overwritten++;
+            continue;
+        }
+        ramlog_format_one(&ev, line, sizeof(line));
+        debug_out_line(line);
+    }
+    snprintf(line, sizeof(line), "== end, %u overwritten while dumping", overwritten);
+    debug_out_line(line);
+    debug_out_flush();
+    if (!s_debug_out_ok) {
+        ESP_LOGW(TAG, "dump cut short: MQTT publish failed");
+    }
+}
+
+static const char *reset_reason_name(esp_reset_reason_t reason)
+{
+    switch (reason) {
+    case ESP_RST_POWERON:   return "power-on";
+    case ESP_RST_EXT:       return "external";
+    case ESP_RST_SW:        return "software";
+    case ESP_RST_PANIC:     return "panic";
+    case ESP_RST_INT_WDT:   return "interrupt watchdog";
+    case ESP_RST_TASK_WDT:  return "task watchdog";
+    case ESP_RST_WDT:       return "watchdog";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    case ESP_RST_BROWNOUT:  return "brownout";
+    case ESP_RST_SDIO:      return "sdio";
+    case ESP_RST_USB:       return "usb";
+    case ESP_RST_JTAG:      return "jtag";
+    default:                return "unknown";
+    }
+}
+
+static void add_age(cJSON *root, const char *name, uint32_t at_ms, uint32_t t)
+{
+    if (at_ms == 0) {
+        cJSON_AddNullToObject(root, name);
+    } else {
+        cJSON_AddNumberToObject(root, name, (t - at_ms) / 1000);
+    }
+}
+
+static void debug_status(void)
+{
+    static const char *const frame_names[] = {
+        [EM3378D_REQUEST_INVALID] = "invalid",
+        [EM3378D_REQUEST_UNKNOWN] = "unknown",
+        [EM3378D_REQUEST_PING] = "ping",
+        [EM3378D_REQUEST_RETRY] = "retry",
+        [EM3378D_REQUEST_HANDSHAKE] = "handshake",
+        [EM3378D_REQUEST_CURRENT_WEATHER] = "current_weather",
+        [EM3378D_REQUEST_FORECAST] = "forecast",
+        [EM3378D_REQUEST_SENSOR_UPLOAD] = "sensor_upload",
+        [EM3378D_REQUEST_STATUS] = "status",
+        [EM3378D_REQUEST_POLL] = "poll",
+    };
+    uint32_t t = now_ms();
+    char last_at[sizeof(s_last_at)];
+    uint32_t log_total;
+    uint32_t log_dropped;
+    uint16_t head_n;
+
+    xSemaphoreTake(s_log_mu, portMAX_DELAY);
+    memcpy(last_at, s_last_at, sizeof(last_at));
+    log_total = s_log_total;
+    log_dropped = s_log_dropped;
+    head_n = s_head_n;
+    xSemaphoreGive(s_log_mu);
+
+    em3378d_current_weather_t current;
+    em3378d_forecast_t forecast;
+    bool weather_loaded = weather_bridge_get_weather(&current, &forecast);
+
+    cJSON *root = cJSON_CreateObject();
+    if (!root) {
+        return;
+    }
+    cJSON_AddStringToObject(root, "version", esp_app_get_description()->version);
+    cJSON_AddNumberToObject(root, "uptime_s", t / 1000);
+    cJSON_AddStringToObject(root, "reset_reason", reset_reason_name(esp_reset_reason()));
+    cJSON_AddStringToObject(root, "uart_state",
+                            s_state == ST_DATA ? "data" :
+                            s_state == ST_WAIT_A ? "wait_a" : "at");
+    cJSON_AddNumberToObject(root, "rx_bytes", s_stats.rx_bytes);
+    cJSON_AddNumberToObject(root, "rx_chunks", s_stats.rx_chunks);
+    cJSON_AddNumberToObject(root, "tx_bytes", s_stats.tx_bytes);
+    add_age(root, "last_rx_s_ago", s_stats.last_rx_ms, t);
+    add_age(root, "last_frame_s_ago", s_stats.last_frame_ms, t);
+    add_age(root, "last_upload_s_ago", s_stats.last_upload_ms, t);
+    cJSON *frames = cJSON_AddObjectToObject(root, "frames");
+    for (size_t i = 0; i < sizeof(frame_names) / sizeof(frame_names[0]); i++) {
+        cJSON_AddNumberToObject(frames, frame_names[i], s_stats.frames[i]);
+    }
+    cJSON_AddNumberToObject(root, "escapes", s_stats.escapes);
+    cJSON_AddNumberToObject(root, "at_lines", s_stats.at_lines);
+    cJSON_AddStringToObject(root, "last_at", last_at);
+    cJSON_AddNumberToObject(root, "n_ready", s_nready_level);
+    cJSON_AddNumberToObject(root, "n_link", s_nlink_level);
+    cJSON_AddBoolToObject(root, "wifi_connected", s_wifi_connected);
+    cJSON_AddNumberToObject(root, "wifi_rssi_dbm", weather_bridge_rssi());
+    cJSON_AddBoolToObject(root, "weather_loaded", weather_loaded);
+    cJSON_AddNumberToObject(root, "heap_free", esp_get_free_heap_size());
+    cJSON_AddNumberToObject(root, "heap_min", esp_get_minimum_free_heap_size());
+    cJSON_AddNumberToObject(root, "log_head", head_n);
+    cJSON_AddNumberToObject(root, "log_total", log_total);
+    cJSON_AddNumberToObject(root, "log_dropped", log_dropped);
+
+    char *payload = cJSON_PrintUnformatted(root);
+    if (payload) {
+        weather_bridge_debug_publish("status", payload);
+        free(payload);
+    }
+    cJSON_Delete(root);
+}
+
+static void debug_handle(char *command)
+{
+    while (*command == ' ' || *command == '\t') {
+        command++;
+    }
+    size_t n = strlen(command);
+    while (n && (command[n - 1] == ' ' || command[n - 1] == '\t' ||
+                 command[n - 1] == '\r' || command[n - 1] == '\n')) {
+        command[--n] = '\0';
+    }
+    ESP_LOGI(TAG, "debug command: %s", command);
+
+    if (strcmp(command, "status") == 0) {
+        debug_status();
+        return;
+    }
+    if (strcmp(command, "dump") == 0) {
+        debug_dump();
+        return;
+    }
+    if (strncmp(command, "tx ", 3) == 0) {
+        uint8_t data[FRAME_MAX];
+        size_t len;
+        if (!parse_hex_bytes(command + 3, data, sizeof(data), &len)) {
+            debug_reply("tx: use space-separated two-digit hex bytes");
+            return;
+        }
+        ramlog_addf(RL_NOTE, "MQTT inject %u B", (unsigned)len);
+        mcu_write(data, len);
+        debug_reply("tx: %u bytes sent", (unsigned)len);
+        return;
+    }
+    if (strcmp(command, "module-reset") == 0 || strncmp(command, "module-reset ", 13) == 0) {
+        unsigned long hold_ms = 80;
+        if (command[12] == ' ') {
+            char *end;
+            hold_ms = strtoul(command + 13, &end, 10);
+            if (*end != '\0' || hold_ms < 1 || hold_ms > 10000) {
+                debug_reply("module-reset: hold time must be 1..10000 ms");
+                return;
+            }
+        }
+        s_module_reset_ms = (uint32_t)hold_ms;
+        debug_reply("module-reset: nReady/nLink high for %lu ms", hold_ms);
+        return;
+    }
+    if (strcmp(command, "restart") == 0) {
+        debug_reply("restart: rebooting");
+        vTaskDelay(pdMS_TO_TICKS(500));
+        esp_restart();
+    }
+    debug_reply("commands: status | dump | tx <hex bytes> | module-reset [ms] | restart");
+}
+
+/* In the MQTT task: copy and hand over, never block. */
+static void debug_command_received(const char *command)
+{
+    debug_command_t item;
+    snprintf(item.text, sizeof(item.text), "%s", command);
+    if (!s_debug_queue || xQueueSend(s_debug_queue, &item, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "debug command dropped: queue full");
+    }
+}
+
+static void debug_task(void *arg)
+{
+    (void)arg;
+    debug_command_t item;
+    while (1) {
+        if (xQueueReceive(s_debug_queue, &item, portMAX_DELAY) == pdTRUE) {
+            debug_handle(item.text);
+        }
+    }
+}
+
 void app_main(void)
 {
     ramlog_init();
@@ -1016,6 +1442,13 @@ void app_main(void)
     lierda_pins_module_up();
 
     bmp388_init(&s_bmp388);
+    s_debug_queue = xQueueCreate(4, sizeof(debug_command_t));
+    if (s_debug_queue &&
+        xTaskCreate(debug_task, "debug", 6144, NULL, 3, NULL) == pdPASS) {
+        weather_bridge_set_debug_callback(debug_command_received);
+    } else {
+        ESP_LOGE(TAG, "debug task not started; MQTT debug commands disabled");
+    }
     weather_bridge_start(s_bmp388.present, wifi_link_changed, led_override);
 
 #if CONFIG_EM3378D_USB_CONSOLE
