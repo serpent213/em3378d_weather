@@ -467,13 +467,15 @@ update that cannot itself be updated.
 the running build's identity as the device's `sw_version`, so Home Assistant
 shows it on the device page:
 
-    9a43306 (Sep 12 2026, IDF v6.0.2)
+    v1.1.0 (Dec 20 2026, IDF v6.1.1)
 
-ESP-IDF fills the `version` field of the app descriptor from `git describe`, so
-it is the commit the image was built from -- a build from a dirty tree is
-suffixed accordingly. The descriptor also carries the compile date and the IDF
-version, and sits at a fixed offset near the start of the image, which is why
-the OTA path can read the incoming image's copy before writing any of it.
+ESP-IDF fills the `version` field of the app descriptor from `git describe`:
+the release tag for a tagged commit, the tag plus commits since and the short
+hash otherwise (`v1.1.0-2-g1a2b3c4`), suffixed `-dirty` for a build from a
+dirty tree. Releases are listed in [CHANGELOG.md](CHANGELOG.md). The descriptor
+also carries the compile date and the IDF version, and sits at a fixed offset
+near the start of the image, which is why the OTA path can read the incoming
+image's copy before writing any of it.
 
 ## Host-side tests
 

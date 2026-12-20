@@ -133,6 +133,7 @@ never invalidates stored history.
 | [hardware.md](hardware.md) | what is on the board, the module pinout, the LCD segments, and how the replacement is wired in |
 | [protocol.md](protocol.md) | the console's UART protocol, frame by frame, with the evidence for each field |
 | [firmware.md](firmware.md) | building, flashing, provisioning, the MQTT payloads, the Home Assistant automation, the status LED, and OTA |
+| [CHANGELOG.md](CHANGELOG.md) | releases, which are git tags and the version the firmware reports |
 | [mitm.md](mitm.md) | the capture rig used to record the original cloud traffic |
 | `firmware/standalone` | the bridge firmware |
 | `firmware/mitm` | the pass-through firmware used for capture |
