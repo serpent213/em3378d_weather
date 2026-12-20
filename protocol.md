@@ -245,29 +245,35 @@ validate the packet rather than treating each UART read as a frame.
 
 ### Checksum
 
-The checksum is confirmed for short and long packets:
+The two check bytes are the 16-bit sum of every byte before them, low byte
+first:
 
 ```text
-checksum = (1 + sum(all bytes from offset 10 through the byte before checksum))
-           modulo 256
+sum      = sum(all bytes from offset 0 through the byte before the checksum)
+checksum = sum modulo 256
+sum_high = (sum >> 8) modulo 256
 ```
 
-Bytes `0..9`, the following sum-high byte, `CC`, and `3E` are not included in
-this low-byte checksum.
+`CC` and `3E` are not included.
 
-Examples:
-
-- Ping body `01 01 01 00 00 00`: sum plus one = `04`.
-- Status body `57 00 01 00 00 00`: sum plus one = `59`.
-- The captured 54-byte current-weather response calculates to `7d`.
-- The captured 63-byte forecast response calculates to `4c`.
-
-The following byte is the high byte of the sum of every byte from offset 0
-through the byte before the checksum:
+Examples, for a frame from a console using the replacement's identity
+`58 8c 81 30 32 10`:
 
 ```text
-sum_high = (sum(all bytes before checksum) >> 8) modulo 256
+C -> S  aa 3c 57 01 58 8c 81 30 32 10 01 01 01 00 00 00 18 03 cc 3e
 ```
+
+The 16 bytes before the checksum sum to `0x318`: checksum `18`, sum_high `03`.
+
+**The low byte was first misread** as `(1 + sum(bytes 10 .. checksum - 1))
+modulo 256`, and every capture agreed with that reading, because every capture
+carried the original module's identity `00 95 69 ea 21 ba`. Its header bytes
+`0..9` sum to `0x401`, whose low byte supplies exactly the "1". The misreading
+surfaced on 2026-12-20: the console, cold-started with no backup cells, asked
+the replacement for its MAC (`AT+WSMAC`), took it as its new identity, and the
+bridge rejected every frame it sent from then on as invalid. A console keeps
+the identity it read until it loses power, so this stayed hidden for as long as
+it had been running since the original module.
 
 In the completed 5-day-21-hour MITM run, all 55,204 transmitted and received
 cloud datagrams had the documented delimiters, version, station identity,

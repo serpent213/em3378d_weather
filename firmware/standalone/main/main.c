@@ -155,9 +155,10 @@ static void mcu_write(const void *data, size_t len);
 /* The module's station MAC, as the console asks for it with AT+WSMAC. The
  * original module's MAC was only ever needed for the cloud, which keyed its
  * replies to it (protocol.md, "Cloud location selection"); with the cloud out
- * of the picture the ESP's own MAC serves. Whether the console repeats this
- * value in its binary frames or has the identity stored is not known, and does
- * not matter here: every reply copies the identity from the request. */
+ * of the picture the ESP's own MAC serves. After a cold start the console uses
+ * this value as the identity in bytes 4..9 of every frame (observed
+ * 2026-12-20); every reply copies the identity from the request, so nothing
+ * here depends on which one it is. */
 static void format_sta_mac(char *out, size_t out_sz)
 {
     uint8_t mac[6] = {0};

@@ -44,6 +44,19 @@ uint16_t em3378d_temperature_millicelsius_to_raw(int32_t millicelsius)
     return (uint16_t)raw;
 }
 
+/* The two check bytes are the 16-bit sum of every byte before them, low byte
+ * first. The low byte was long taken for 1 + sum(bytes 10..): that holds only
+ * for the original module's identity, whose header bytes 0..9 happen to sum to
+ * 0x401 (protocol.md, "Checksum"). */
+static uint16_t frame_sum(const uint8_t *frame, size_t len)
+{
+    uint32_t sum = 0;
+    for (size_t i = 0; i < len - 4; i++) {
+        sum += frame[i];
+    }
+    return (uint16_t)sum;
+}
+
 bool em3378d_frame_valid(const uint8_t *frame, size_t len)
 {
     if (!frame || len < SHORT_FRAME_LEN || len > EM3378D_FRAME_MAX ||
@@ -56,19 +69,8 @@ bool em3378d_frame_valid(const uint8_t *frame, size_t len)
         return false;
     }
 
-    uint8_t checksum = 1;
-    for (size_t i = 10; i < len - 4; i++) {
-        checksum = (uint8_t)(checksum + frame[i]);
-    }
-    if (checksum != frame[len - 4]) {
-        return false;
-    }
-
-    uint32_t sum = 0;
-    for (size_t i = 0; i < len - 4; i++) {
-        sum += frame[i];
-    }
-    return (uint8_t)(sum >> 8) == frame[len - 3];
+    uint16_t sum = frame_sum(frame, len);
+    return frame[len - 4] == (uint8_t)sum && frame[len - 3] == (uint8_t)(sum >> 8);
 }
 
 em3378d_request_kind_t em3378d_classify_request(const uint8_t *frame, size_t len)
@@ -130,16 +132,8 @@ static bool start_response(const uint8_t *request, size_t request_len,
 
 static size_t finish_response(uint8_t *out, size_t len)
 {
-    uint8_t checksum = 1;
-    for (size_t i = 10; i < len - 4; i++) {
-        checksum = (uint8_t)(checksum + out[i]);
-    }
-    out[len - 4] = checksum;
-
-    uint32_t sum = 0;
-    for (size_t i = 0; i < len - 4; i++) {
-        sum += out[i];
-    }
+    uint16_t sum = frame_sum(out, len);
+    out[len - 4] = (uint8_t)sum;
     out[len - 3] = (uint8_t)(sum >> 8);
     out[len - 2] = 0xcc;
     out[len - 1] = '>';

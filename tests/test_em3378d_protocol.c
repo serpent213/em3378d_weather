@@ -15,6 +15,20 @@ static const uint8_t PING_REPLY[] = {
     0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x05, 0x04, 0xcc, 0x3e,
 };
 
+/* The same ping from a console that took the replacement's MAC as its identity
+ * after a cold start (2026-12-20). Its header no longer sums to 0x401, so it
+ * separates the real checksum from the 1 + sum(10..) rule that only fitted the
+ * original identity. */
+static const uint8_t PING_REQUEST_NEW_ID[] = {
+    0xaa, 0x3c, 0x57, 0x01, 0x58, 0x8c, 0x81, 0x30, 0x32, 0x10,
+    0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x18, 0x03, 0xcc, 0x3e,
+};
+
+static const uint8_t PING_REPLY_NEW_ID[] = {
+    0xaa, 0x3c, 0x57, 0x01, 0x58, 0x8c, 0x81, 0x30, 0x32, 0x10,
+    0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x19, 0x03, 0xcc, 0x3e,
+};
+
 static const uint8_t HANDSHAKE_REQUEST[] = {
     0xaa, 0x3c, 0x57, 0x01, 0x00, 0x95, 0x69, 0xea, 0x21, 0xba,
     0x02, 0x02, 0x01, 0x00, 0x00, 0x00, 0x06, 0x04, 0xcc, 0x3e,
@@ -108,6 +122,13 @@ static void test_validation_and_classification(void)
     assert(em3378d_frame_valid(PING_REQUEST, sizeof(PING_REQUEST)));
     assert(em3378d_classify_request(PING_REQUEST, sizeof(PING_REQUEST)) == EM3378D_REQUEST_PING);
     assert(em3378d_classify_request(PING_REPLY, sizeof(PING_REPLY)) == EM3378D_REQUEST_UNKNOWN);
+    assert(em3378d_frame_valid(PING_REQUEST_NEW_ID, sizeof(PING_REQUEST_NEW_ID)));
+    assert(em3378d_classify_request(PING_REQUEST_NEW_ID, sizeof(PING_REQUEST_NEW_ID)) ==
+           EM3378D_REQUEST_PING);
+    uint8_t reply[sizeof(PING_REPLY_NEW_ID)];
+    assert(em3378d_encode_ping_reply(PING_REQUEST_NEW_ID, sizeof(PING_REQUEST_NEW_ID),
+                                     reply, sizeof(reply)) == sizeof(reply));
+    assert(memcmp(reply, PING_REPLY_NEW_ID, sizeof(reply)) == 0);
     assert(em3378d_classify_request(HANDSHAKE_REQUEST, sizeof(HANDSHAKE_REQUEST)) ==
            EM3378D_REQUEST_HANDSHAKE);
     assert(em3378d_classify_request(CURRENT_REQUEST, sizeof(CURRENT_REQUEST)) ==
@@ -248,15 +269,11 @@ static void test_sensor_upload_decoder(void)
 
 static void reseal_upload(uint8_t *frame, size_t len)
 {
-    uint8_t checksum = 1;
-    for (size_t i = 10; i < len - 4; i++) {
-        checksum = (uint8_t)(checksum + frame[i]);
-    }
-    frame[len - 4] = checksum;
     uint32_t sum = 0;
     for (size_t i = 0; i < len - 4; i++) {
         sum += frame[i];
     }
+    frame[len - 4] = (uint8_t)sum;
     frame[len - 3] = (uint8_t)(sum >> 8);
 }
 
